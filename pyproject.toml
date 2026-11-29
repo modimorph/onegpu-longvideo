@@ -14,10 +14,12 @@ dependencies = ["numpy>=1.24", "pyyaml>=6"]
 [project.optional-dependencies]
 gpu = ["torch>=2.3", "spandrel>=0.4"]
 qa = ["faster-whisper>=1.0", "opencv-python-headless>=4.8", "soundfile>=0.12", "librosa>=0.10"]
+review = ["opencv-python-headless>=4.8", "numpy>=1.24"]   # video reviewer: docs/VIDEO-REVIEWER.md
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
 olv = "onegpu_longvideo.cli:main"
+olv-review = "video_reviewer.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

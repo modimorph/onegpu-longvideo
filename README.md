@@ -92,6 +92,8 @@ A recipe is one YAML file; every field maps to `onegpu_longvideo.recipe.Recipe`.
 
 Prompt rules that mattered in our runs: continuous speech with no planned silence (the model fills silence with invented words), about 2.8-3.1 words per second, one new one-hand gesture per line, a time-coded camera plan, no trailing space before `</d>`.
 
+Optional add-on, separate from the pipeline: a motion-aware multi-frame video reviewer (`olv-review`), see [docs/VIDEO-REVIEWER.md](docs/VIDEO-REVIEWER.md).
+
 ## Package map
 
 | Module | What |
