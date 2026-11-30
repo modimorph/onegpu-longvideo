@@ -90,3 +90,13 @@ def finalize(original_wav: str, converted_wav: str, out_wav: str, sr_out: int = 
     lags = windowed_lags(o.mean(1), a, so)
     return {"samples": int(len(a)), "orig_samples": int(len(o)), "len_diff": int(len(a) - len(o)), "lags_ms": lags,
             "peak_before_limit": round(peak, 3)}
+
+
+def post(original_wav: str, converted_wav: str, out_wav: str, wer_orig: list[float], wer_vc: list[float], max_lag_ms: float = 42.0) -> dict:
+    """Flow step 10 in one call: sample-exact finish, lag check, WER guard. Returns the block for `flow_run.json` `voice`.
+    `listening_approved` stays False: only a person sets it after a listening A/B."""
+    r = finalize(original_wav, converted_wav, out_wav)
+    lags = r["lags_ms"]
+    lag_ok = bool(lags) and all(abs(x) <= max_lag_ms for x in lags)
+    return {"used": True, "len_diff": r["len_diff"], "lags_ms": lags, "lag_ok": lag_ok,
+            "wer_guard": wer_guard(wer_orig, wer_vc), "listening_approved": False, "peak_before_limit": r["peak_before_limit"]}

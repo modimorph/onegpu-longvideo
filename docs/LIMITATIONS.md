@@ -75,17 +75,22 @@ Our runs used one 24 GB consumer GPU (RTX 4090). Nothing here was tested on othe
 
 You bring your own weights. This repo does not ship or redistribute any model. Before you download or run a model, read its licence and accept it. Licences change. Check the current text on each model's page.
 
+Reviewed 30 Nov 2026 against each project's repository licence field or README and the model card where one exists (`tools/licence_audit.py` lists the Python packages you have installed). This is our reading, not legal advice. Items that say "check" are not settled: the weights file you use decides.
+
 | Component | What we used | What our notes say about the licence |
 |---|---|---|
 | Joint audio-video DiT | FastH3 Omni, from the MiniMax-H3 family | **The MiniMax-H3 family licence has territory limits.** It excludes some regions. Read the licence text and confirm that you may use the model where you live and where you ship output. We do not summarise the list here, because it may change. |
 | Single-identity LoRA | trained by us on consented data | Not distributed. Train your own only on data you have written consent to use. |
-| Upscaler | SPAN x2 | not verified in our notes; check the weights' licence |
+| Upscaler | SPAN x2 | Code: Apache-2.0 (SPAN repository). The weights are a separate file: the licence is the one on the page you download them from. Check that page. Loader `spandrel`: MIT |
 | Upscaler | SeedVR2 3B | Apache-2.0 per our notes |
 | Upscaler | FlashVSR+ | Apache-2.0 per our notes (not run successfully) |
-| Upscalers | Real-ESRGAN, RealPLKSR | not verified in our notes; check the weights' licence |
-| Voice conversion | Seed-VC | not verified in our notes; check the code and weights |
-| ASR | faster-whisper (Whisper weights) | not verified in our notes; check |
-| Face and identity | ArcFace (insightface) | not verified in our notes. Some face-model weights restrict commercial use. Check. |
+| Upscalers | Real-ESRGAN, RealPLKSR | Real-ESRGAN code: BSD-3-Clause. Community weights (including RealPLKSR) carry their own licence: check the file's page |
+| Voice conversion | Seed-VC | Code: **GPL-3.0**. We call it as a separate program (a command you configure) and ship none of its code. If you copy its code into your own project, the GPL applies to that project. Check the licence of the checkpoint you download |
+| ASR | faster-whisper (Whisper weights) | faster-whisper: MIT. OpenAI Whisper code: MIT |
+| Face and identity | ArcFace (insightface) | insightface code: MIT. Its trained models, including the buffalo packs, are **non-commercial research only** unless you license them from the authors. Not usable for a commercial product as is |
+| Speaker match | ECAPA-TDNN (SpeechBrain) | SpeechBrain code: Apache-2.0; the `spkrec-ecapa-voxceleb` model card says Apache-2.0 |
+| Speech quality | DNSMOS (Microsoft DNS-Challenge) | repository licence: CC-BY-4.0 (attribution) |
+| Pose and face landmarks | MediaPipe | Apache-2.0 |
 | Lip-sync | SyncNet v2 | MIT per our notes |
 | VLM (stage 2) | Qwen3.8-27B | Apache-2.0 per its model card (our notes) |
 | Hand and face detectors | VBench-2.0 anomaly weights | licence field was empty when we looked; code Apache-2.0 |

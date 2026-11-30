@@ -1,4 +1,4 @@
-"""Command line: olv plan | calibrate | graph | render | upscale | lint | wer | camera | edit | flow-check | profiles."""
+"""Command line: olv plan | calibrate | graph | render | upscale | lint | wer | camera | edit | stage1 | pick-take | voice | flow-init | flow-check."""
 from __future__ import annotations
 
 import argparse
@@ -167,6 +167,42 @@ def cmd_flow_check(a):
     sys.exit(0 if flow.passed(rows) else 1)
 
 
+def cmd_stage1(a):
+    from .qa import stage1
+
+    res = stage1.run_video(a.video, a.features)
+    print(json.dumps({k: v for k, v in res.items() if k != "flags"} | {"n_flags": len(res["flags"])}))
+    if a.out:
+        Path(a.out).write_text(json.dumps(res, indent=1))
+    sys.exit(0 if res["stage1_pass"] else 1)
+
+
+def cmd_pick_take(a):
+    from . import takes
+
+    res = takes.pick(a.wer)
+    print(json.dumps(res, indent=1))
+    sys.exit(0 if res["ok"] else 1)
+
+
+def cmd_voice(a):
+    from . import voice
+
+    if a.convert_cmd:
+        voice.run_converter(a.convert_cmd, a.original, a.target, a.converted)
+    res = voice.post(a.original, a.converted, a.out, json.loads(Path(a.wer_orig).read_text())["win_wer"], json.loads(Path(a.wer_vc).read_text())["win_wer"])
+    print(json.dumps(res))
+    if a.manifest:
+        Path(a.manifest).write_text(json.dumps(res, indent=1))
+    sys.exit(0 if res["len_diff"] == 0 and res["wer_guard"] and res["lag_ok"] else 1)
+
+
+def cmd_flow_init(a):
+    from . import runfolder
+
+    print(runfolder.write(a.run_dir, raw=a.raw, final=a.final, seconds=a.seconds, film=a.film))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="olv", description="Long one-shot audio-video generation on one GPU")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -215,6 +251,20 @@ def main(argv=None):
     s.set_defaults(fn=cmd_calibrate)
     s = sub.add_parser("flow-check", help="validate a run folder against the required-flow gates (docs/FLOW.md)")
     s.add_argument("run_dir"); s.set_defaults(fn=cmd_flow_check)
+    s = sub.add_parser("stage1", help="QA stage 1 (flow step 7): seams, light steps, identity, gestures on a clip; exit 1 on any flag")
+    s.add_argument("video"); s.add_argument("--features", help="JSON with extra series: cos_to_ref, pose_desc, mouth_open, audio_rms")
+    s.add_argument("--out"); s.set_defaults(fn=cmd_stage1)
+    s = sub.add_parser("pick-take", help="best of several seeds (flow step 6) from `olv wer --out` files")
+    s.add_argument("wer", nargs="+"); s.set_defaults(fn=cmd_pick_take)
+    s = sub.add_parser("voice", help="voice post (flow step 10): sample-exact finish, lag check, WER guard; no listening approval")
+    s.add_argument("original"); s.add_argument("converted"); s.add_argument("out")
+    s.add_argument("--wer-orig", required=True); s.add_argument("--wer-vc", required=True)
+    s.add_argument("--convert-cmd", help="template with {source} {target} {output}; runs your converter first")
+    s.add_argument("--target", help="target voice reference for --convert-cmd"); s.add_argument("--manifest", help="write the voice block here (voice.json)")
+    s.set_defaults(fn=cmd_voice)
+    s = sub.add_parser("flow-init", help="write flow_run.json for a run folder from its files (human gates stay False)")
+    s.add_argument("run_dir"); s.add_argument("--raw"); s.add_argument("--final"); s.add_argument("--seconds", type=float)
+    s.add_argument("--film", action="store_true"); s.set_defaults(fn=cmd_flow_init)
     a = ap.parse_args(argv)
     a.fn(a)
 
