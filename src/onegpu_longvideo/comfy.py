@@ -61,6 +61,15 @@ class ComfyClient:
         """Unload models and free VRAM (before an upscale or QA job on the same GPU)."""
         self._req("/free", {"unload_models": True, "free_memory": True})
 
+    def upload(self, path: str | Path, name: str | None = None, overwrite: bool = True) -> str:
+        """Upload an image to ComfyUI input/ and return the name a LoadImage node takes."""
+        path = Path(path)
+        body, ctype = multipart({"overwrite": "true" if overwrite else "false"}, "image", name or path.name, path.read_bytes())
+        req = urllib.request.Request(self.url + "/upload/image", data=body, headers={"Content-Type": ctype})
+        with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            res = json.loads(r.read())
+        return f"{res['subfolder']}/{res['name']}" if res.get("subfolder") else res["name"]
+
     def download(self, item: dict, dest: str | Path) -> Path:
         q = urllib.parse.urlencode({"filename": item["filename"], "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")})
         dest = Path(dest)
@@ -95,6 +104,15 @@ class ComfyClient:
         if raw_dest is not None:
             res["raw_file"] = str(self.download(raws[0], raw_dest))
         return res
+
+
+def multipart(fields: dict, file_field: str, filename: str, data: bytes) -> tuple[bytes, str]:
+    """multipart/form-data body with text fields and one file (standard library only)."""
+    b = uuid.uuid4().hex
+    parts = [f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in fields.items()]
+    parts.append(f'--{b}\r\nContent-Disposition: form-data; name="{file_field}"; filename="{filename}"\r\n'
+                 "Content-Type: application/octet-stream\r\n\r\n".encode() + data + b"\r\n")
+    return b"".join(parts) + f"--{b}--\r\n".encode(), f"multipart/form-data; boundary={b}"
 
 
 def first_output(history_entry: dict) -> dict:

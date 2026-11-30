@@ -1,0 +1,76 @@
+# Example Short, cel mode. This is the spec of the measured 7-scene run in docs/SHORTS.md (576x1024, 873 s of render for 72 s of clips).
+# Make the stills yourself first (stills/sceneNN.png, 9:16, one per scene, from still_style + still_prompt); scene 1's still is the character anchor.
+# The narration has one sentence per list item; olv short-voice expects one wav per sentence in this order.
+slug: dancing-plague
+title: The Town That Could Not Stop Dancing
+hook: A woman starts dancing in the street, and she cannot stop.
+sources: Wikipedia 'Dancing plague of 1518' (Strasbourg, July 1518, Frau Troffea, about 400 dancers, guildhall and stage, musicians hired, later banned; John Waller,
+  'A Time to Dance, A Time to Die', 2008)
+prompt_mode: cel
+hero: Frau Troffea, medieval woman, red dress, white cap, braided hair
+anchor: stills/scene01.png
+still_style: Flat 2D illustrated cartoon, oversized heads, small bodies, round noses, blush cheeks, flat cel shading, bold colour shapes, painted backdrop, cinematic
+  lighting, vertical 9:16, no text, no letters
+scenes:
+- seconds: 10
+  still: stills/scene01.png
+  still_prompt: Frau Troffea, a medieval woman in a red dress and white cap with braided hair, dancing with exhausted wide eyes dancing wildly alone in a medieval
+    cobblestone street, motion lines, frightened onlookers
+  narration:
+  - A woman starts dancing in the street, and she cannot stop.
+  - Strasbourg, July 1518. A woman named Frau Troffea steps into the street, and begins to dance.
+  prompt: 'Frau Troffea, a medieval woman in a red dress and white cap with braided hair, dances wildly alone in a cobblestone street of 1518 Strasbourg. 0-4 s: she
+    spins, arms flailing, skirt swirling, villagers step back and gasp. 4-7 s: she skips into the market square, villagers turn their heads and drop their baskets.
+    7-10 s: close on her blank wide-eyed smile, sweat drips, her head bobs.'
+- seconds: 10
+  still: stills/scene02.png
+  still_prompt: close-up of two bleeding feet in worn leather shoes dancing on cobblestones
+  narration:
+  - There is no music. She is not happy. She just dances, for hours, until her feet bleed.
+  - She dances for days. Within a week, thirty four more people have joined her.
+  prompt: 'Frau Troffea dances on cobblestones. 0-3 s: close on her bleeding feet in worn shoes stamping on the stones, dust puffs. 3-6 s: the camera tilts up as
+    she dances in circles under a full moon, hair whips, her shadow whirls. 6-10 s: thirty villagers join her, arms flailing, neighbors cover their mouths and stare.'
+- seconds: 9
+  still: stills/scene03.png
+  still_prompt: a crowd of sweaty exhausted medieval townspeople in 1500s clothes dancing, hundreds filling a huge medieval square, aerial view
+  narration:
+  - Within a month, around four hundred people are dancing, and none of them can stop.
+  - The town council panics. Doctors say it is hot blood, and the cure is more dancing.
+  prompt: 'A crowd of hundreds of exhausted medieval townspeople fills a huge square dancing in unison, arms rise, dust and hair fly. 0-4 s: the camera sweeps over
+    the churning crowd. 4-9 s: a worried councillor in a long dark robe and flat black hat paces a stone chamber, wrings his hands, others argue, a doctor points
+    and nods.'
+- seconds: 9
+  still: stills/scene04.png
+  still_prompt: workers building a big wooden stage inside a medieval guildhall, hammering planks
+  narration:
+  - So the council does something insane. It clears the guildhalls, and builds a wooden stage.
+  - It even hires musicians, so the dancers will keep going day and night.
+  prompt: 'Workers hammer planks and saw in a medieval guildhall building a wooden stage, sawdust flies. 0-4 s: the councillor gestures commandingly with his arm,
+    nods, workers hurry. 4-9 s: musicians pump their arms playing drums and horns on the stage, cheeks puff, torches flicker, dancers jump and spin.'
+- seconds: 14
+  still: stills/scene05.png
+  still_prompt: a dancer collapsing on the ground, clutching their chest, others still dancing around
+  narration:
+  - But the dancers do not get better. They collapse, from heart attacks, strokes, and pure exhaustion.
+  - Chroniclers wrote that some of them died.
+  - Now the council reverses its decision. It bans music, and bans dancing in public.
+  prompt: 'A dancer clutches her chest and collapses on the stage while others stumble and still dance around her. 0-5 s: she collapses, others spin. 5-9 s: close
+    on a pale exhausted face, sweat running, eyes closing slowly. 9-14 s: the councillor bangs a gavel and shouts, points to the door, people clap hands over their
+    ears, musicians shuffle out dejected.'
+- seconds: 9
+  still: stills/scene06.png
+  still_prompt: wagons loaded with exhausted dancers driving up a mountain road toward a hilltop chapel
+  narration:
+  - The dancers are loaded onto wagons, and carried to a mountain shrine of Saint Vitus.
+  - Priests give them red shoes, and sprinkle them with holy water.
+  prompt: 'Wagons loaded with exhausted dancers rumble up a mountain road toward a hilltop chapel of Saint Vitus. 0-4 s: wheels turn, dust rises, dancers slump and
+    sway. 4-9 s: in the chapel a priest hands a dancer bright red shoes and blesses her, candles flicker, holy water drops fall on the red shoes.'
+- seconds: 11
+  still: stills/scene07.png
+  still_prompt: a crowd of sweaty exhausted medieval townspeople in 1500s clothes dancing slowly stopping, sitting down on the grass, peaceful, September sunrise
+  narration:
+  - By September, the dancing finally stops.
+  - Nobody knows why it began. Historians still argue about it today.
+  - The town had tried to cure a dancing madness, by dancing.
+  prompt: 'At sunrise in September the crowd of dancers slows, sits down one by one and exhales, light spreads, grass sways. 0-4 s: they sit. 4-8 s: mist drifts across
+    the empty square, a pigeon lands. 8-11 s: the councillor watches with hands on his head in disbelief, and Frau Troffea in silhouette twirls slowly in the sunset.'

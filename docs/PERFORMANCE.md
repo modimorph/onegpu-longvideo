@@ -148,6 +148,8 @@ FlashVSR+ at 1080p on our card (paper-based estimates only: 2.2-3.2 min per 720 
 
 Checks, voice conversion and review run after the clock stops.
 
+Vertical Shorts (9:16, one 9-15 s clip per scene, 8 steps, VSA 10 %, n = 1 per clip, idle model servers on the same GPU): 576x1024 took 88-148 s per clip (one 273 s outlier), 593-873 s per Short of 5-7 scenes; 704x1280 took 198-666 s per clip at a 23,828 MiB peak. Full table: [SHORTS.md](SHORTS.md).
+
 Other end-to-end reference points (generation only):
 
 | Setup | Time |
