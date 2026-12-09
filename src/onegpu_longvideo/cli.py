@@ -1,4 +1,4 @@
-"""Command line: olv plan | calibrate | graph | render | upscale | lint | wer | camera | edit | flow-check | profiles."""
+"""Command line: olv plan | calibrate | graph | render | upscale | lint | wer | audio-gate | camera | edit | flow-check | profiles."""
 from __future__ import annotations
 
 import argparse
@@ -36,26 +36,65 @@ def cmd_graph(a):
         print(out)
 
 
+def _render_dests(rc: R.Recipe, out_dir: Path) -> tuple[Path, Path | None]:
+    if rc.upscale_in_graph:
+        return out_dir / f"{rc.name}_{int(rc.upscale_to[1])}p.mp4", out_dir / f"{rc.name}_raw.mp4"
+    return out_dir / f"{rc.name}_raw.mp4", None
+
+
+def _render_graph(path: str, override: str | None, force: bool) -> tuple[R.Recipe, dict]:
+    rc = R.load(path)
+    pr = _prompt_for(rc, path, override)
+    problems = P.lint(pr, rc.frames / 24)
+    if problems and not force:
+        sys.exit(f"{path}: prompt lint failed (use --force to render anyway):\n" + "\n".join(problems))
+    return rc, W.build(pr, rc, output_prefix=f"onegpu/{rc.name}")
+
+
 def cmd_render(a):
     from .comfy import ComfyClient
     from .timing import TimingLog
 
-    rc = R.load(a.recipe)
-    pr = _prompt_for(rc, a.recipe, a.prompt)
-    problems = P.lint(pr, rc.frames / 24)
-    if problems and not a.force:
-        sys.exit("prompt lint failed (use --force to render anyway):\n" + "\n".join(problems))
-    g = W.build(pr, rc, output_prefix=f"onegpu/{rc.name}")
+    if len(a.recipe) > 1 or a.pre_encode or a.free_first:
+        return cmd_render_film(a)
+    rc, g = _render_graph(a.recipe[0], a.prompt, a.force)
     out_dir = Path(a.out_dir)
     log = TimingLog(out_dir / "timings.jsonl")
     cli = ComfyClient(a.server)
+    dest, raw_dest = _render_dests(rc, out_dir)
     with log.stage("render", frames=rc.frames, size=[rc.width, rc.height]) as row:
-        res = cli.run(g, out_dir / (f"{rc.name}_{int(rc.upscale_to[1])}p.mp4" if rc.upscale_in_graph else f"{rc.name}_raw.mp4"), timeout_s=a.timeout,
-                      raw_dest=out_dir / f"{rc.name}_raw.mp4" if rc.upscale_in_graph else None)
+        res = cli.run(g, dest, timeout_s=a.timeout, raw_dest=raw_dest)
         res["upscaled_in_graph"] = bool(rc.upscale_in_graph)
         row.update(exec_s=res["exec_s"])
     (out_dir / f"{rc.name}_recipe.json").write_text(json.dumps(rc.to_dict(), indent=1))
     print(json.dumps({**res, "timings": log.rows}))
+
+
+def cmd_render_film(a):
+    from . import film
+    from .comfy import ComfyClient
+    from .timing import TimingLog
+
+    if a.prompt and len(a.recipe) > 1:
+        sys.exit("--prompt works with one recipe only; set prompt_file in each recipe")
+    out_dir = Path(a.out_dir)
+    jobs, recipes = [], []
+    for path in a.recipe:
+        rc, g = _render_graph(path, a.prompt, a.force)
+        if any(rc.name == r.name for r in recipes):
+            sys.exit(f"two recipes share the name {rc.name!r}: their outputs would overwrite each other")
+        dest, raw_dest = _render_dests(rc, out_dir)
+        jobs.append(film.Job(rc.name, g, dest, raw_dest))
+        recipes.append(rc)
+    log = TimingLog(out_dir / "timings.jsonl")
+    with log.stage("render_film", clips=len(jobs), pre_encode=a.pre_encode, free_first=a.free_first) as row:
+        res = film.render_all(ComfyClient(a.server), jobs, encode_first=a.pre_encode, free_first=a.free_first, timeout_s=a.timeout)
+        row.update(wall_per_clip_s=res["wall_per_clip_s"], exec_s=[c.get("exec_s") for c in res["clips"]],
+                   encode_s=[c.get("encode_s") for c in res["clips"]], failed=res["failed"])
+    for rc in recipes:
+        (out_dir / f"{rc.name}_recipe.json").write_text(json.dumps(rc.to_dict(), indent=1))
+    print(json.dumps({**res, "timings": log.rows}))
+    sys.exit(1 if res["failed"] else 0)
 
 
 def cmd_upscale(a):
@@ -87,6 +126,22 @@ def cmd_wer(a):
     print(json.dumps({k: v for k, v in res.items() if k not in ("errors", "words")}))
     if a.out:
         Path(a.out).write_text(json.dumps(res, indent=1))
+
+
+def cmd_audio_gate(a):
+    from .qa import audio_gate as AG
+
+    if a.mode == "score":
+        script = Path(a.script).read_text() if Path(a.script).exists() else a.script
+        res = AG.score(script, a.clip, model=a.model)
+        if a.out:
+            AG.write(res, a.out)
+        print(json.dumps({k: v for k, v in res.items() if k != "transcript"}))
+        return
+    res = AG.compare(json.loads(Path(a.reference).read_text()), json.loads(Path(a.candidate).read_text()),
+                     wer_margin=a.wer_margin, lufs_margin=a.lufs_margin, speech_margin_s=a.speech_margin)
+    print(json.dumps(res))
+    sys.exit(0 if res["pass"] else 1)
 
 
 def cmd_plan(a):
@@ -172,9 +227,12 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("graph", help="build the ComfyUI API graph (no GPU)")
     s.add_argument("recipe"); s.add_argument("--prompt"); s.add_argument("--out"); s.set_defaults(fn=cmd_graph)
-    s = sub.add_parser("render", help="render through a running ComfyUI")
-    s.add_argument("recipe"); s.add_argument("--prompt"); s.add_argument("--out-dir", default="out"); s.add_argument("--server")
-    s.add_argument("--timeout", type=float, default=3600); s.add_argument("--force", action="store_true"); s.set_defaults(fn=cmd_render)
+    s = sub.add_parser("render", help="render one or more recipes through a running ComfyUI (several = queued back to back, DiT resident)")
+    s.add_argument("recipe", nargs="+"); s.add_argument("--prompt"); s.add_argument("--out-dir", default="out"); s.add_argument("--server")
+    s.add_argument("--timeout", type=float, default=3600); s.add_argument("--force", action="store_true")
+    s.add_argument("--pre-encode", action="store_true", help="encode every clip's conditioning first (start ComfyUI with --cache-lru; docs/SPEED.md)")
+    s.add_argument("--free-first", action="store_true", help="unload models and free VRAM once before the first clip")
+    s.set_defaults(fn=cmd_render)
     s = sub.add_parser("upscale", help="streaming x2 upscale (CUDA)")
     s.add_argument("input"); s.add_argument("output"); s.add_argument("model"); s.add_argument("--width", type=int, default=1920)
     s.add_argument("--height", type=int, default=1080); s.add_argument("--batch", type=int, default=8); s.add_argument("--quality", type=int, default=18)
@@ -187,6 +245,14 @@ def main(argv=None):
     s.add_argument("--words", help="JSON word times from another ASR run; skips transcription (audio may be '-')")
     s.add_argument("--alias", action="append", help="'heard form=script form' for a name the ASR cannot spell (logged in the output)")
     s.set_defaults(fn=cmd_wer)
+    s = sub.add_parser("audio-gate", help="speech gate for speed changes: score a clip, or compare a candidate score with a reference (docs/SPEED.md)")
+    gs = s.add_subparsers(dest="mode", required=True)
+    g = gs.add_parser("score", help="clip WER vs the script, loudness, speech seconds (CPU; needs the qa extra and ffmpeg)")
+    g.add_argument("script", help="script text file (or the text itself)"); g.add_argument("clip"); g.add_argument("--out")
+    g.add_argument("--model", default="small"); g.set_defaults(fn=cmd_audio_gate)
+    g = gs.add_parser("compare", help="PASS when WER <= ref + margin, |dLUFS| <= margin and |d speech s| <= margin")
+    g.add_argument("reference"); g.add_argument("candidate"); g.add_argument("--wer-margin", type=float, default=0.05)
+    g.add_argument("--lufs-margin", type=float, default=2.0); g.add_argument("--speech-margin", type=float, default=1.0); g.set_defaults(fn=cmd_audio_gate)
     s = sub.add_parser("camera", help="estimate the camera move and compare with the plan")
     s.add_argument("video"); s.add_argument("--plan", choices=["push", "pull", "arc", "slide", "locked"]); s.set_defaults(fn=cmd_camera)
     s = sub.add_parser("plan", help="whole-film planner (flow steps 1-2): plan.json + one prompt per clip")

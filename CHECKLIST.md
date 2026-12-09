@@ -16,3 +16,4 @@
 - [ ] Chain mode CLI (`workflow.add_video_guide` exists; no driver).
 - [ ] Verify the licences of SPAN weights, Seed-VC and QA models and list them in LIMITATIONS.md.
 - [ ] Tests on other GPUs and on Linux.
+- [ ] GPU run of the multi-clip path (`olv render` with several recipes, `--pre-encode`, `OLVSaveVideoAsync`); the levers were measured with an equivalent client (docs/SPEED.md).

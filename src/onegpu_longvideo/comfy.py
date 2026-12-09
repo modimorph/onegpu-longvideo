@@ -61,6 +61,9 @@ class ComfyClient:
         """Unload models and free VRAM (before an upscale or QA job on the same GPU)."""
         self._req("/free", {"unload_models": True, "free_memory": True})
 
+    def unload(self) -> None:
+        self._req("/free", {"unload_models": True})
+
     def download(self, item: dict, dest: str | Path) -> Path:
         q = urllib.parse.urlencode({"filename": item["filename"], "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")})
         dest = Path(dest)
@@ -68,9 +71,32 @@ class ComfyClient:
         urllib.request.urlretrieve(f"{self.url}/view?{q}", dest)
         return dest
 
+    def wait_async_save(self, item: dict, timeout_s: float = 600, poll_s: float = 0.5) -> float:
+        q = urllib.parse.urlencode({"filename": item["filename"] + ".done", "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")})
+        t0 = time.time()
+        while time.time() - t0 < timeout_s:
+            try:
+                with urllib.request.urlopen(f"{self.url}/view?{q}", timeout=self.timeout) as r:
+                    return float(r.read().decode().split()[0])
+            except urllib.error.HTTPError:
+                time.sleep(poll_s)
+        raise TimeoutError(f"async save of {item['filename']} not done after {timeout_s} s")
+
     def run(self, graph: dict, dest: str | Path, timeout_s: float = 3600, raw_dest: str | Path | None = None) -> dict:
-        pid = self.queue(graph)
+        if raw_dest is not None and has_async_save(graph):
+            raise RuntimeError("raw take requested but the graph has no in-graph upscale node output with a *_raw.mp4")
+        return self.result(self.queue(graph), graph, dest, timeout_s, raw_dest)
+
+    def result(self, pid: str, graph: dict, dest: str | Path, timeout_s: float = 3600, raw_dest: str | Path | None = None) -> dict:
         h = self.wait(pid, timeout_s)
+        if has_async_save(graph):
+            nid = next(k for k, n in graph.items() if n.get("class_type") == "OLVSaveVideoAsync")
+            items = h.get("outputs", {}).get(nid, {}).get("olv_async_video", [])
+            if not items:
+                raise RuntimeError("the async save node reported no video file")
+            save_s = self.wait_async_save(items[0])
+            return {"prompt_id": pid, "file": str(self.download(items[0], dest)), "exec_s": exec_seconds(h), "remote_file": items[0]["filename"],
+                    "save_s": save_s}
         up_ids = [k for k, n in graph.items() if n.get("class_type") == "OLVUpscaleVideoSave"]
         if up_ids:  # in-graph upscale: take the files from that node only (never a preview of another node)
             out = h.get("outputs", {}).get(up_ids[0], {})
@@ -95,6 +121,10 @@ class ComfyClient:
         if raw_dest is not None:
             res["raw_file"] = str(self.download(raws[0], raw_dest))
         return res
+
+
+def has_async_save(graph: dict) -> bool:
+    return any(n.get("class_type") == "OLVSaveVideoAsync" for n in graph.values())
 
 
 def first_output(history_entry: dict) -> dict:

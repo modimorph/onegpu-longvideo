@@ -16,9 +16,10 @@ NATIVE = {
     "UNETLoader", "CLIPLoader", "CLIPLoaderGGUF", "VAELoader", "RandomNoise", "KSamplerSelect", "BasicScheduler",
     "MiniMaxH3ReferenceToVideo", "BasicGuider", "CFGGuider", "SamplerCustomAdvanced", "VAEDecode", "VAEDecodeTiled",
     "VAEDecodeAudio", "CreateVideo", "SaveVideo", "LoraLoaderModelOnly", "MiniMaxH3SigmaShift", "BlockSparseAttention",
-    "LoadImage", "LoadAudio", "LoadVideo", "GetVideoComponents", "MiniMaxH3AddGuide", "TorchCompileModel",
+    "LoadImage", "LoadAudio", "LoadVideo", "GetVideoComponents", "MiniMaxH3AddGuide", "TorchCompileModel", "PreviewAny",
 }
-OURS = {"FLChunkFFN", "FLSageVideoRows", "FLTemporalRoPE", "OLVUpscaleVideoSave"}
+OURS = {"FLChunkFFN", "FLSageVideoRows", "FLTemporalRoPE", "OLVUpscaleVideoSave", "OLVSaveVideoAsync"}
+ENCODE_NODES = ("clip", "vvae", "avae", "cond")
 
 
 def _model_patch(g: dict, tip: list, nid: str, node: dict) -> list:
@@ -94,8 +95,17 @@ def build(prompt: str, r: Recipe, output_prefix: str = "onegpu/render") -> dict:
                                                                       "filename_prefix": output_prefix + f"_{h}p", "save_raw": True}}
         return g
     g["video"] = {"class_type": "CreateVideo", "inputs": {"fps": 24, "images": ["vdec", 0], "audio": ["adec", 0]}}
-    g["save"] = {"class_type": "SaveVideo", "inputs": {"filename_prefix": output_prefix, "format": "auto", "codec": "auto", "video": ["video", 0]}}
+    if r.save_async:
+        g["save"] = {"class_type": "OLVSaveVideoAsync", "inputs": {"filename_prefix": output_prefix, "video": ["video", 0]}}
+    else:
+        g["save"] = {"class_type": "SaveVideo", "inputs": {"filename_prefix": output_prefix, "format": "auto", "codec": "auto", "video": ["video", 0]}}
     return g
+
+
+def encode_graph(g: dict) -> dict:
+    keep = {k: copy.deepcopy(v) for k, v in g.items() if k in ENCODE_NODES or k.startswith(("img", "aud"))}
+    keep["encout"] = {"class_type": "PreviewAny", "inputs": {"source": ["cond", 0]}}
+    return keep
 
 
 def add_video_guide(g: dict, tail_video: str, frame_idx: int = 0) -> dict:
