@@ -17,9 +17,11 @@ NATIVE = {
     "MiniMaxH3ReferenceToVideo", "BasicGuider", "CFGGuider", "SamplerCustomAdvanced", "VAEDecode", "VAEDecodeTiled",
     "VAEDecodeAudio", "CreateVideo", "SaveVideo", "LoraLoaderModelOnly", "MiniMaxH3SigmaShift", "BlockSparseAttention",
     "LoadImage", "LoadAudio", "LoadVideo", "GetVideoComponents", "MiniMaxH3AddGuide", "TorchCompileModel", "PreviewAny",
+    "ImageFromBatch",
 }
-OURS = {"FLChunkFFN", "FLSageVideoRows", "FLTemporalRoPE", "OLVUpscaleVideoSave", "OLVSaveVideoAsync"}
-ENCODE_NODES = ("clip", "vvae", "avae", "cond")
+OURS = {"FLChunkFFN", "FLSageVideoRows", "FLTemporalRoPE", "OLVUpscaleVideoSave", "OLVSaveVideoAsync", "SaveVideoAsync"}
+ASYNC_SAVE = {"OLVSaveVideoAsync", "SaveVideoAsync"}
+D2_FRAMES = 124
 
 
 def _model_patch(g: dict, tip: list, nid: str, node: dict) -> list:
@@ -75,9 +77,9 @@ def build(prompt: str, r: Recipe, output_prefix: str = "onegpu/render") -> dict:
     for i, name in enumerate(r.image_refs):
         g[f"img{i}"] = {"class_type": "LoadImage", "inputs": {"image": name}}
         g["cond"]["inputs"][f"ref_images.ref_image_{i}"] = [f"img{i}", 0]
-    if r.voice_ref:
-        g["aud0"] = {"class_type": "LoadAudio", "inputs": {"audio": r.voice_ref}}
-        g["cond"]["inputs"]["ref_audios.ref_audio_0"] = ["aud0", 0]
+    for i, name in enumerate(([r.voice_ref] if r.voice_ref else []) + list(r.ref_audios)):
+        g[f"aud{i}"] = {"class_type": "LoadAudio", "inputs": {"audio": name}}
+        g["cond"]["inputs"][f"ref_audios.ref_audio_{i}"] = [f"aud{i}", 0]
     g["sample"] = {"class_type": "SamplerCustomAdvanced", "inputs": {"noise": ["noise", 0], "guider": ["guider", 0], "sampler": ["sampler", 0],
                                                                        "sigmas": ["sigmas", 0], "latent_image": ["cond", 1]}}
     if r.tiled_decode:
@@ -96,16 +98,38 @@ def build(prompt: str, r: Recipe, output_prefix: str = "onegpu/render") -> dict:
         return g
     g["video"] = {"class_type": "CreateVideo", "inputs": {"fps": 24, "images": ["vdec", 0], "audio": ["adec", 0]}}
     if r.save_async:
-        g["save"] = {"class_type": "OLVSaveVideoAsync", "inputs": {"filename_prefix": output_prefix, "video": ["video", 0]}}
+        g["save"] = {"class_type": r.save_async_node, "inputs": {"video": ["video", 0], "filename_prefix": output_prefix}}
     else:
         g["save"] = {"class_type": "SaveVideo", "inputs": {"filename_prefix": output_prefix, "format": "auto", "codec": "auto", "video": ["video", 0]}}
     return g
 
 
+def ancestors(g: dict, node: str) -> set[str]:
+    seen, stack = set(), [node]
+    while stack:
+        k = stack.pop()
+        if k in seen:
+            continue
+        seen.add(k)
+        stack.extend(v[0] for v in g[k]["inputs"].values() if isinstance(v, list) and len(v) == 2 and isinstance(v[0], str) and v[0] in g)
+    return seen
+
+
 def encode_graph(g: dict) -> dict:
-    keep = {k: copy.deepcopy(v) for k, v in g.items() if k in ENCODE_NODES or k.startswith(("img", "aud"))}
+    keep = {k: copy.deepcopy(g[k]) for k in ancestors(g, "cond")}
     keep["encout"] = {"class_type": "PreviewAny", "inputs": {"source": ["cond", 0]}}
     return keep
+
+
+def add_ref_video(g: dict, video_file: str, frames: int = D2_FRAMES, start: int = -D2_FRAMES, index: int = 0) -> dict:
+    if (frames - 5) % 17:
+        raise ValueError(f"reference video frames must be 17k+5, not {frames}")
+    g = copy.deepcopy(g)
+    g[f"rv{index}"] = {"class_type": "LoadVideo", "inputs": {"file": video_file}}
+    g[f"rv{index}c"] = {"class_type": "GetVideoComponents", "inputs": {"video": [f"rv{index}", 0]}}
+    g[f"rv{index}t"] = {"class_type": "ImageFromBatch", "inputs": {"image": [f"rv{index}c", 0], "batch_index": int(start), "length": int(frames)}}
+    g["cond"]["inputs"][f"ref_videos.ref_video_{index}"] = [f"rv{index}t", 0]
+    return g
 
 
 def add_video_guide(g: dict, tail_video: str, frame_idx: int = 0) -> dict:

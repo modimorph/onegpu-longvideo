@@ -251,4 +251,5 @@ def test_async_save_node_writes_done(tmp_path, monkeypatch):
         time.sleep(0.01)
     assert (tmp_path / "onegpu" / "clip_00007_.mp4").read_bytes() == b"mp4"
     assert float(done.read_text().split()[0]) >= 0
-    assert mod.NODE_CLASS_MAPPINGS == {"OLVSaveVideoAsync": mod.OLVSaveVideoAsync}
+    assert mod.NODE_CLASS_MAPPINGS == {"OLVSaveVideoAsync": mod.OLVSaveVideoAsync, "SaveVideoAsync": mod.OLVSaveVideoAsync}
+    assert out["ui"]["text"] == [str(tmp_path / "onegpu" / "clip_00007_.mp4")]

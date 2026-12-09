@@ -1,4 +1,4 @@
-"""Command line: olv plan | calibrate | graph | render | upscale | lint | wer | audio-gate | camera | edit | flow-check | profiles."""
+"""Command line: olv plan | calibrate | graph | render | film | upscale | lint | wer | audio-gate | camera | edit | flow-check | profiles."""
 from __future__ import annotations
 
 import argparse
@@ -95,6 +95,50 @@ def cmd_render_film(a):
         (out_dir / f"{rc.name}_recipe.json").write_text(json.dumps(rc.to_dict(), indent=1))
     print(json.dumps({**res, "timings": log.rows}))
     sys.exit(1 if res["failed"] else 0)
+
+
+def _recipe_path(name: str) -> Path:
+    p = Path(name)
+    if p.exists():
+        return p
+    for d in (Path(__file__).resolve().parents[2] / "configs", Path.cwd() / "configs"):
+        if (d / f"{name}.yaml").exists():
+            return d / f"{name}.yaml"
+    sys.exit(f"recipe {name!r} not found (a YAML path or a name in configs/)")
+
+
+def _hook(template: str | None):
+    if not template:
+        return None
+    import shlex
+    import subprocess
+
+    def run(path, caption):
+        args = [a.format(file=str(path), caption=caption) for a in shlex.split(template)]
+        r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode:
+            print(f"on-clip hook failed ({r.returncode}): {r.stderr[-300:]}", file=sys.stderr)
+    return run
+
+
+def cmd_film(a):
+    import dataclasses
+
+    from . import clipdir, film
+    from .comfy import ComfyClient
+    from .gpulock import GPULock, require_idle_queue
+
+    base = R.load(_recipe_path(a.recipe))
+    if a.width or a.height:
+        base = dataclasses.replace(base, width=a.width or base.width, height=a.height or base.height)
+    clips = clipdir.select(clipdir.load_film(a.film_dir), a.clips)
+    tag = a.tag or Path(a.film_dir).resolve().name
+    cli = ComfyClient(a.server)
+    with GPULock(Path(a.lock).expanduser(), owner=f"olv film {tag}"):
+        require_idle_queue(cli)
+        res = film.render_chain(cli, clips, base, tag=tag, d2=not a.no_d2, frames=a.frames, input_subfolder=a.input_subfolder,
+                                times_csv=Path(a.times) if a.times else None, phase=a.phase, on_clip=_hook(a.on_clip), timeout_s=a.timeout)
+    print(json.dumps(res))
 
 
 def cmd_upscale(a):
@@ -233,6 +277,18 @@ def main(argv=None):
     s.add_argument("--pre-encode", action="store_true", help="encode every clip's conditioning first (start ComfyUI with --cache-lru; docs/SPEED.md)")
     s.add_argument("--free-first", action="store_true", help="unload models and free VRAM once before the first clip")
     s.set_defaults(fn=cmd_render)
+    s = sub.add_parser("film", help="render a film folder clip by clip (clipN/prompt.md, assets/), D2 chaining, one GPU job at a time")
+    s.add_argument("film_dir"); s.add_argument("--recipe", default="production-fast", help="YAML path or a name in configs/")
+    s.add_argument("--clips", help="e.g. 1-3,5 (default: all)"); s.add_argument("--server"); s.add_argument("--tag", help="output name prefix")
+    s.add_argument("--no-d2", action="store_true", help="ignore <Video 1> rows (no chaining)")
+    s.add_argument("--frames", type=int, help="fixed frame count for every clip (default: from each clip's seconds)")
+    s.add_argument("--width", type=int); s.add_argument("--height", type=int)
+    s.add_argument("--input-subfolder", default="olv", help="ComfyUI input subfolder for uploaded references")
+    s.add_argument("--times", help="CSV to append one row per clip (asset,job,settings,seconds,phase)")
+    s.add_argument("--phase", default="production", help="phase column of the times CSV (e.g. test for fixtures)")
+    s.add_argument("--on-clip", help="command run after each clip, with {file} and {caption} filled in")
+    s.add_argument("--lock", default="~/.cache/onegpu-longvideo/gpu.lock", help="exclusive lock file for the GPU")
+    s.add_argument("--timeout", type=float, default=3600); s.set_defaults(fn=cmd_film)
     s = sub.add_parser("upscale", help="streaming x2 upscale (CUDA)")
     s.add_argument("input"); s.add_argument("output"); s.add_argument("model"); s.add_argument("--width", type=int, default=1920)
     s.add_argument("--height", type=int, default=1080); s.add_argument("--batch", type=int, default=8); s.add_argument("--quality", type=int, default=18)

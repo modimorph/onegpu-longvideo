@@ -1,5 +1,5 @@
 """OLVSaveVideoAsync: the same H.264 MP4 encode as the core SaveVideo, run on its own thread so the next queued prompt starts at once.
-It writes <file>.done with the encode seconds when the file is complete; readers wait for that file (ComfyClient.wait_async_save)."""
+It writes <file>.done when the file is complete (ComfyClient.wait_async_save); also registered as SaveVideoAsync, the name the production-fast recipe uses."""
 import os
 import threading
 import time
@@ -31,8 +31,9 @@ class OLVSaveVideoAsync:
         folder, name, counter, subfolder, _ = folder_paths.get_save_image_path(filename_prefix, folder_paths.get_output_directory(), w, h)
         filename = f"{name}_{counter:05}_.mp4"
         threading.Thread(target=_encode, args=(video, os.path.join(folder, filename)), daemon=False).start()
-        return {"ui": {"olv_async_video": [{"filename": filename, "subfolder": subfolder, "type": "output"}]}}
+        return {"ui": {"olv_async_video": [{"filename": filename, "subfolder": subfolder, "type": "output"}],
+                       "text": [os.path.join(folder, filename)]}}
 
 
-NODE_CLASS_MAPPINGS = {"OLVSaveVideoAsync": OLVSaveVideoAsync}
-NODE_DISPLAY_NAME_MAPPINGS = {"OLVSaveVideoAsync": "OLV save video (encode on a thread)"}
+NODE_CLASS_MAPPINGS = {"OLVSaveVideoAsync": OLVSaveVideoAsync, "SaveVideoAsync": OLVSaveVideoAsync}
+NODE_DISPLAY_NAME_MAPPINGS = {"OLVSaveVideoAsync": "OLV save video (encode on a thread)", "SaveVideoAsync": "Save video (encode on a thread)"}

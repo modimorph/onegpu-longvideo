@@ -6,12 +6,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
+
+ASYNC_SAVE = {"OLVSaveVideoAsync", "SaveVideoAsync"}
 
 
 def default_url() -> str:
@@ -64,6 +67,32 @@ class ComfyClient:
     def unload(self) -> None:
         self._req("/free", {"unload_models": True})
 
+    def queue_size(self) -> int:
+        q = self._req("/queue")
+        return len(q.get("queue_running", [])) + len(q.get("queue_pending", []))
+
+    def log_lines(self) -> list[str]:
+        try:
+            return [e.get("m", "") for e in self._req("/internal/logs/raw").get("entries", [])]
+        except (urllib.error.URLError, ValueError):
+            return []
+
+    def upload(self, path: str | Path, name: str | None = None, subfolder: str = "") -> str:
+        path = Path(path)
+        name = name or path.name
+        boundary = uuid.uuid4().hex
+        parts = []
+        for key, value in (("overwrite", "true"), ("type", "input"), ("subfolder", subfolder)):
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode())
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{name}"\r\n'
+                     f"Content-Type: application/octet-stream\r\n\r\n".encode() + path.read_bytes() + b"\r\n")
+        parts.append(f"--{boundary}--\r\n".encode())
+        req = urllib.request.Request(self.url + "/upload/image", data=b"".join(parts),
+                                     headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        with urllib.request.urlopen(req, timeout=max(self.timeout, 300)) as r:
+            info = json.loads(r.read())
+        return f"{info['subfolder']}/{info['name']}" if info.get("subfolder") else info["name"]
+
     def download(self, item: dict, dest: str | Path) -> Path:
         q = urllib.parse.urlencode({"filename": item["filename"], "subfolder": item.get("subfolder", ""), "type": item.get("type", "output")})
         dest = Path(dest)
@@ -90,13 +119,11 @@ class ComfyClient:
     def result(self, pid: str, graph: dict, dest: str | Path, timeout_s: float = 3600, raw_dest: str | Path | None = None) -> dict:
         h = self.wait(pid, timeout_s)
         if has_async_save(graph):
-            nid = next(k for k, n in graph.items() if n.get("class_type") == "OLVSaveVideoAsync")
-            items = h.get("outputs", {}).get(nid, {}).get("olv_async_video", [])
-            if not items:
-                raise RuntimeError("the async save node reported no video file")
-            save_s = self.wait_async_save(items[0])
-            return {"prompt_id": pid, "file": str(self.download(items[0], dest)), "exec_s": exec_seconds(h), "remote_file": items[0]["filename"],
-                    "save_s": save_s}
+            nid = next(k for k, n in graph.items() if n.get("class_type") in ASYNC_SAVE)
+            item = async_save_item(h.get("outputs", {}).get(nid, {}))
+            save_s = self.wait_async_save(item)
+            return {"prompt_id": pid, "file": str(self.download(item, dest)), "exec_s": exec_seconds(h), "remote_file": item["filename"],
+                    "remote_subfolder": item.get("subfolder", ""), "save_s": save_s}
         up_ids = [k for k, n in graph.items() if n.get("class_type") == "OLVUpscaleVideoSave"]
         if up_ids:  # in-graph upscale: take the files from that node only (never a preview of another node)
             out = h.get("outputs", {}).get(up_ids[0], {})
@@ -124,7 +151,28 @@ class ComfyClient:
 
 
 def has_async_save(graph: dict) -> bool:
-    return any(n.get("class_type") == "OLVSaveVideoAsync" for n in graph.values())
+    return any(n.get("class_type") in ASYNC_SAVE for n in graph.values())
+
+
+def async_save_item(node_out: dict) -> dict:
+    items = node_out.get("olv_async_video") or []
+    if items:
+        return items[0]
+    paths = node_out.get("text") or []
+    if not paths:
+        raise RuntimeError("the async save node reported no video file")
+    rel = str(paths[0]).replace("\\", "/").split("/output/", 1)[-1]
+    sub, _, name = rel.rpartition("/")
+    return {"filename": name, "subfolder": sub, "type": "output"}
+
+
+def step_times(log_lines: list[str]) -> list[float]:
+    out = []
+    for line in log_lines:
+        m = re.search(r"\|\s*(\d+)/(\d+) \[[^<\]]*<[^,\]]*,\s*([\d.]+)s/it\]", line)
+        if m and m.group(1) == m.group(2):
+            out.append(float(m.group(3)))
+    return out
 
 
 def first_output(history_entry: dict) -> dict:

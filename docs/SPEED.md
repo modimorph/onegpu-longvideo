@@ -88,7 +88,7 @@ Speed-ups in this table are against a same-day parity render of the baseline gra
 | SelfLift low-res steps with a pixel anchor | 138.77 s | 1.00x | - | revert: the anchor (full decode + re-encode) cost 33.5 s |
 | SelfLift with the learned latent lift | 107.10 s | 1.30x | B: identity 0.695 vs 0.723 | revert, retested later |
 
-The `--fast fp16_accumulation` result differs from an earlier test on another graph (160.4 to 135.7 s, [NATIVE.md](NATIVE.md)). This repo's `configs/comfyui_flags.txt` keeps the flag. On the int8 DiT at 576x1024 it is not a speed lever, and it changes the sample, so do not mix renders with and without it when you compare.
+The `--fast fp16_accumulation` result differs from an earlier test on another graph (160.4 to 135.7 s, [NATIVE.md](NATIVE.md)). This repo's `configs/comfyui_flags.txt` no longer sets it; it sets `--cache-lru 64`, the measured production flag. On the int8 DiT at 576x1024 it is not a speed lever, and it changes the sample, so do not mix renders with and without it when you compare.
 
 ### Round 2: fixed gates
 
@@ -161,7 +161,7 @@ Loudness trend on one clip: 8 steps -29.4, 6 steps -31.7, 5 steps -34.1 LUFS. Si
 
 ## 5. Use the passing levers in this repo
 
-All four are opt-in. The repo defaults stay as they were.
+All four are opt-in. The repo defaults stay as they were. The recipe `configs/production-fast.yaml` holds all four as the exact measured graph, and `olv film` runs it clip by clip: [PRODUCTION-FAST.md](PRODUCTION-FAST.md).
 
 | Setting | How | Measured | Gate |
 |---|---|---|---|
