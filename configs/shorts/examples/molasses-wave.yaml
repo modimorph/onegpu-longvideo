@@ -1,0 +1,81 @@
+# Example Short, full mode: each scene prompt is written out in full (scene files next to this spec). Prepared, NOT rendered: no numbers exist for it.
+# Characters are invented. Make one character sheet per character (sheet_prompt), crop one anchor image per character to refs/<id>.png.
+# `camera` here only records the planned moves (the prompt file already names them); olv short-check uses it to flag repeated moves.
+slug: molasses-wave
+title: The Day A Wave Of Syrup Hit Boston
+prompt_mode: full
+palette:
+  name: Molasses Winter
+  hex:
+  - '#5a3414'
+  - '#3f5a78'
+  - '#e39980'
+  - '#efe3c8'
+  - '#c9371f'
+  mood: heavy, sweet, doomed; warm brown against cold slate
+characters:
+- name: Nico
+  sheet_prompt: 'Flat 2D illustrated cartoon, hand-inked sepia outlines (#170b08), oversized head, small body, small crowded features, blush cheeks, flat cel colour
+    with no gradients, painted backdrop, palette #5a3414 #3f5a78 #e39980 #efe3c8 #c9371f, vertical 9:16, no text. Character sheet on a plain #efe3c8 background: Nico,
+    a thin eleven-year-old boy, huge round head, big sticking-out ears, gap-toothed grin, flat grey cap, patched brown jacket with one oversized button, blush cheeks.
+    Front view, three-quarter view, side view, and three head expressions (neutral, shock with big lilac eye discs, joy or anger). Full body visible in the front
+    view, head and hands large.'
+  anchor: refs/nico.png
+- name: Hugo
+  sheet_prompt: 'Flat 2D illustrated cartoon, hand-inked sepia outlines (#170b08), oversized head, small body, small crowded features, blush cheeks, flat cel colour
+    with no gradients, painted backdrop, palette #5a3414 #3f5a78 #e39980 #efe3c8 #c9371f, vertical 9:16, no text. Character sheet on a plain #efe3c8 background: Hugo,
+    a huge round man, enormous drooping black moustache, small bowler hat, paint-spattered brown overalls, thick forearms, tiny eyes. Front view, three-quarter view,
+    side view, and three head expressions (neutral, shock with big lilac eye discs, joy or anger). Full body visible in the front view, head and hands large.'
+  anchor: refs/hugo.png
+scenes:
+- seconds: 14
+  part: Hook
+  refs:
+  - refs/nico.png
+  prompt_file: molasses-wave/scene01.txt
+  camera: slow tilt-up then whip-pan then crane pull-out
+  narration: January 1919, Boston. A giant tank of molasses bursts. A wave twenty-five feet high rushes down the street at thirty-five miles an hour.
+  still_prompt: 'Flat 2D illustrated cartoon, hand-inked sepia outlines (#170b08), oversized head, small body, small crowded features, blush cheeks, flat cel colour
+    with no gradients, painted backdrop, palette #5a3414 #3f5a78 #e39980 #efe3c8 #c9371f, vertical 9:16, no text. Low-angle wide shot. a hilltop street in Boston''s
+    North End, brick tenements, a giant round steel tank, winter morning, thin snow. Nico large in frame, head and hands fully visible, lower third free of faces.
+    The giant tank towers over the brick tenements. Rivets pop off one by one with sharp bangs and brown syrup spits from a seam. Pigeons burst into the sky, steam
+    drifts from the street.'
+- seconds: 14
+  part: Tension
+  refs:
+  - refs/nico.png
+  - refs/hugo.png
+  prompt_file: molasses-wave/scene02.txt
+  camera: slow push-in then slow drift left then tilt-down
+  narration: The tank belongs to a company that makes alcohol. It leaks every day. So instead of fixing it, the workers paint it brown, so nobody sees the leaks.
+  still_prompt: 'Flat 2D illustrated cartoon, hand-inked sepia outlines (#170b08), oversized head, small body, small crowded features, blush cheeks, flat cel colour
+    with no gradients, painted backdrop, palette #5a3414 #3f5a78 #e39980 #efe3c8 #c9371f, vertical 9:16, no text. Medium shot. the foot of the tank, a week earlier,
+    hard morning light, a leaking seam with a dark drip. Nico, Hugo large in frame, head and hands fully visible, lower third free of faces. Hugo swings a fat brush
+    and paints brown stripes across a seam; he hums and rocks on his heels; drips run down the steel.'
+- seconds: 14
+  part: Turn
+  refs:
+  - refs/nico.png
+  - refs/hugo.png
+  prompt_file: molasses-wave/scene03.txt
+  camera: slow dolly-in then slow push-in then pull-out
+  narration: That day the weather turns warm after a freezing week. The molasses inside swells. The old steel can't hold it any more.
+  still_prompt: 'Flat 2D illustrated cartoon, hand-inked sepia outlines (#170b08), oversized head, small body, small crowded features, blush cheeks, flat cel colour
+    with no gradients, painted backdrop, palette #5a3414 #3f5a78 #e39980 #efe3c8 #c9371f, vertical 9:16, no text. Medium close-up shot. the base of the tank, midday,
+    the snow has melted, warm light. Nico, Hugo large in frame, head and hands fully visible, lower third free of faces. Nico sniffs the air and looks up; the paint
+    on the tank cracks in a long dark line; Hugo drops his brush, his bowler hat pops off.'
+  character_line:
+    speaker: Hugo
+    text: Nico, run! Run now!
+- seconds: 14
+  part: Payoff and stinger
+  refs:
+  - refs/nico.png
+  - refs/hugo.png
+  prompt_file: molasses-wave/scene04.txt
+  camera: slow crane-down then slow push-in then slow pull-out
+  narration: Twenty-one people die. In court, the company blames anarchists. The court says no, the tank was built badly, and the company must pay.
+  still_prompt: 'Flat 2D illustrated cartoon, hand-inked sepia outlines (#170b08), oversized head, small body, small crowded features, blush cheeks, flat cel colour
+    with no gradients, painted backdrop, palette #5a3414 #3f5a78 #e39980 #efe3c8 #c9371f, vertical 9:16, no text. High-angle shot. a flooded Boston street, afterwards,
+    grey light, brown mud to the ankles, a courtroom bench. Nico, Hugo large in frame, head and hands fully visible, lower third free of faces. A street coated in
+    brown syrup; Nico sits on a barrel, boots buried; Hugo kneels, hat in hands, shoulders shaking; gulls circle.'

@@ -1,0 +1,83 @@
+# Example Short, full mode: each scene prompt is written out in full (scene files next to this spec). Prepared, NOT rendered: no numbers exist for it.
+# Characters are invented. Make one character sheet per character (sheet_prompt), crop one anchor image per character to refs/<id>.png.
+# `camera` here only records the planned moves (the prompt file already names them); olv short-check uses it to flag repeated moves.
+slug: noon-shadow-earth
+title: He Measured The Whole Planet With A Stick
+prompt_mode: full
+palette:
+  name: Noon Zero Shadow
+  hex:
+  - '#ffd93a'
+  - '#1f8f9a'
+  - '#d9826b'
+  - '#fff3d1'
+  - '#b5472a'
+  mood: bright, hot, curious; sun yellow over Nile teal
+characters:
+- name: Eratosthenes
+  sheet_prompt: 'Flat 2D illustrated cartoon, hand-inked sepia outlines (#170b08), oversized head, small body, small crowded features, blush cheeks, flat cel colour
+    with no gradients, painted backdrop, palette #ffd93a #1f8f9a #d9826b #fff3d1 #b5472a, vertical 9:16, no text. Character sheet on a plain #fff3d1 background: Eratosthenes,
+    a lanky librarian, huge egg-shaped bald head, long thin nose, wispy white beard in three points, cream linen robe with one teal sash, ink-stained fingers. Front
+    view, three-quarter view, side view, and three head expressions (neutral, shock with big lilac eye discs, joy or anger). Full body visible in the front view,
+    head and hands large.'
+  anchor: refs/erat.png
+- name: Dromo
+  sheet_prompt: 'Flat 2D illustrated cartoon, hand-inked sepia outlines (#170b08), oversized head, small body, small crowded features, blush cheeks, flat cel colour
+    with no gradients, painted backdrop, palette #ffd93a #1f8f9a #d9826b #fff3d1 #b5472a, vertical 9:16, no text. Character sheet on a plain #fff3d1 background: Dromo,
+    a short stout surveyor, round head under a straw hat, thick calves, leather sandals, knotted measuring cord over one shoulder, big sunburnt nose. Front view,
+    three-quarter view, side view, and three head expressions (neutral, shock with big lilac eye discs, joy or anger). Full body visible in the front view, head and
+    hands large.'
+  anchor: refs/dromo.png
+scenes:
+- seconds: 13
+  part: Hook
+  refs:
+  - refs/erat.png
+  prompt_file: noon-shadow-earth/scene01.txt
+  camera: slow push-in then static macro drift then orbit right
+  narration: A librarian in Egypt is about to measure the whole Earth. No ship, no telescope. Only a stick, a shadow, and one strange fact.
+  still_prompt: 'Flat 2D illustrated cartoon, hand-inked sepia outlines (#170b08), oversized head, small body, small crowded features, blush cheeks, flat cel colour
+    with no gradients, painted backdrop, palette #ffd93a #1f8f9a #d9826b #fff3d1 #b5472a, vertical 9:16, no text. Medium shot. the flat roof of the Great Library
+    of Alexandria at noon, white stone, blue sea behind. Eratosthenes large in frame, head and hands fully visible, lower third free of faces. Eratosthenes plants
+    a tall stick in a flat stone, squints at the sky, rubs his chin; a long dark shadow stretches from the stick; gulls glide behind.'
+- seconds: 14
+  part: Tension
+  refs:
+  - refs/erat.png
+  - refs/dromo.png
+  prompt_file: noon-shadow-earth/scene02.txt
+  camera: slow dolly-in then tilt-up then whip-pan
+  narration: Travelers say that in Syene, far to the south, on midsummer's day the noon sun lights up the bottom of a well. No shadow at all. In Alexandria, the same
+    day, the stick still has one.
+  still_prompt: 'Flat 2D illustrated cartoon, hand-inked sepia outlines (#170b08), oversized head, small body, small crowded features, blush cheeks, flat cel colour
+    with no gradients, painted backdrop, palette #ffd93a #1f8f9a #d9826b #fff3d1 #b5472a, vertical 9:16, no text. Over-the-shoulder shot. a deep stone well in the
+    desert town of Syene, full noon sun, sand, one palm tree. Eratosthenes, Dromo large in frame, head and hands fully visible, lower third free of faces. From behind
+    Dromo''s straw hat, a round well; bright sun shines straight down to the water; Dromo leans over the stone rim and points.'
+  character_line:
+    speaker: Dromo
+    text: No shadow! Look, boss, none!
+- seconds: 14
+  part: Turn
+  refs:
+  - refs/erat.png
+  prompt_file: noon-shadow-earth/scene03.txt
+  camera: slow push-in then slow orbit left then crane up
+  narration: 'He measures the angle: about seven degrees. That is one fiftieth of a full circle. So the distance between the two cities must be one fiftieth of the
+    whole Earth.'
+  still_prompt: 'Flat 2D illustrated cartoon, hand-inked sepia outlines (#170b08), oversized head, small body, small crowded features, blush cheeks, flat cel colour
+    with no gradients, painted backdrop, palette #ffd93a #1f8f9a #d9826b #fff3d1 #b5472a, vertical 9:16, no text. Insert shot. the library roof again, afternoon,
+    a clay disc drawn on the floor. Eratosthenes large in frame, head and hands fully visible, lower third free of faces. A hand draws a big circle on the stone with
+    chalk, two points on it, and a thin wedge between them; chalk dust puffs.'
+- seconds: 14
+  part: Payoff and stinger
+  refs:
+  - refs/erat.png
+  - refs/dromo.png
+  prompt_file: noon-shadow-earth/scene04.txt
+  camera: tracking left then slow push-in then slow pull-out
+  narration: 'Professional surveyors had paced the distance: about five thousand stadia. Times fifty. His answer is close to the real size of the planet. Over two
+    thousand years before satellites.'
+  still_prompt: 'Flat 2D illustrated cartoon, hand-inked sepia outlines (#170b08), oversized head, small body, small crowded features, blush cheeks, flat cel colour
+    with no gradients, painted backdrop, palette #ffd93a #1f8f9a #d9826b #fff3d1 #b5472a, vertical 9:16, no text. Wide shot. a long dusty road between Alexandria
+    and Syene, evening, golden hour. Eratosthenes, Dromo large in frame, head and hands fully visible, lower third free of faces. Dromo marches along a dusty road
+    counting steps on his fingers, the cord swinging; heat shimmer rises; a camel passes behind.'

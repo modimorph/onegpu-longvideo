@@ -87,10 +87,13 @@ A recipe is one YAML file; every field maps to `onegpu_longvideo.recipe.Recipe`.
 | `configs/documentary.yaml` | potter sample settings (720p, no speech) |
 | `configs/cinematic.yaml` | an invented action street scene, sound effects only (not one of the published samples) |
 | `configs/flow.default.yaml` | the required flow (steps 4-5): 1280x720, 719 frames, seed 7329 |
+| `configs/shorts/cel_vertical.yaml` | vertical 9:16 Short, one scene clip per render (576x1024, then SPAN x2 to 1080x1920); example specs in `configs/shorts/examples/` |
 | `configs/voice_post.example.yaml` | optional voice conversion with the guards (method: [docs/VOICE.md](docs/VOICE.md)) |
 | `configs/prompts/*.txt` | the exact prompts; `*.lines.txt` are the intended lines for WER |
 
 Prompt rules that mattered in our runs: continuous speech with no planned silence (the model fills silence with invented words), about 2.8-3.1 words per second, one new one-hand gesture per line, a time-coded camera plan, no trailing space before `</d>`.
+
+Second flow: narrated vertical 9:16 history Shorts in a hand-inked cartoon cel look, one 9-15 s Omni clip per scene, joined on the narration clock with reframe cuts (`olv short-check`, `short-render`, `short-voice`, `short-join`, `motion`). Recipe, measured times and known problems: [docs/SHORTS.md](docs/SHORTS.md).
 
 Optional add-on, separate from the pipeline: a motion-aware multi-frame video reviewer (`olv-review`), see [docs/VIDEO-REVIEWER.md](docs/VIDEO-REVIEWER.md).
 
@@ -114,6 +117,7 @@ Optional add-on, separate from the pipeline: a motion-aware multi-frame video re
 | `editor` | `olv edit`: word check after cuts, cut list, keyframed colour match per set-up, sample-exact joins, captions, loudness, contact sheet, QA gates |
 | `colour` | Lab statistics, Reinhard transfer as a 3D LUT, dE76 |
 | `profiles` | scenario profiles (`configs/profiles/*.yaml`) merged over the base |
+| `shorts` | vertical Shorts: spec check, cel prompt builder with camera rotation, per-scene render with resume, narration timing, reframe join, camera-removed motion |
 | `timing` | stage timing log, GPU memory sampler, torch profiler helper |
 
 ## What we tried and what happened
