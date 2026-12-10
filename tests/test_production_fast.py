@@ -60,7 +60,7 @@ def test_several_audio_refs_and_d2():
 
 def test_async_save_item_both_nodes():
     assert async_save_item({"olv_async_video": [{"filename": "a.mp4", "subfolder": "s", "type": "output"}]})["filename"] == "a.mp4"
-    item = async_save_item({"text": ["C:\\ComfyUI\\output\\olv\\film_clip1_00001_.mp4"]})
+    item = async_save_item({"text": ["X:\\comfy\\output\\olv\\film_clip1_00001_.mp4"]})
     assert item == {"filename": "film_clip1_00001_.mp4", "subfolder": "olv", "type": "output"}
     with pytest.raises(RuntimeError):
         async_save_item({})
