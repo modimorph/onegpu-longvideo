@@ -79,6 +79,8 @@ VSA at 30 s: 637 s against a projected 3265 s dense run, about 5x. The gain grow
 
 ### Caches and other options
 
+Multi-clip render levers (6 steps, resident DiT, cached conditioning, async save; 1.56x per steady clip) and the failed 2x attempts: [SPEED.md](SPEED.md).
+
 | Option | Result |
 |---|---|
 | EasyCache 0.2 (10 s, 576x576) | sampling 70 s to 52 s, SSIM 0.967. Off for long speech. |

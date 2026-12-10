@@ -62,7 +62,7 @@ def test_recipe_rejects_bad_size():
 @pytest.mark.parametrize("cfg", sorted(p.name for p in CONFIGS.glob("*.yaml") if "voice_post" not in p.name))
 def test_shipped_recipes_load_and_build(cfg):
     rc = R.load(CONFIGS / cfg)
-    pr = (CONFIGS / rc.prompt_file).read_text()
+    pr = (CONFIGS / rc.prompt_file).read_text() if rc.prompt_file else "x"
     assert W.validate(W.build(pr, rc)) == []
 
 

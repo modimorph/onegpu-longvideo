@@ -1,0 +1,27 @@
+# production-fast: the measured research production arm (docs/PRODUCTION-FAST.md, node by node); films set seconds, prompt and references per clip.
+name: production-fast
+seconds: 15
+width: 1024
+height: 576
+seed: 7329
+steps: 6
+sampler: euler
+guidance: 1.0
+shift_video: 12.0
+shift_audio: 3.0
+realism: 0.0
+turbo: 0.0
+identity_strength: 0.0
+attention: vsa
+vsa_keep_percent: 10
+ffn_chunk_tokens: 0
+tiled_decode: true
+upscale_in_graph: false
+save_async: true
+save_async_node: SaveVideoAsync
+models:
+  unet: fasth3_omniref_8step_pruned_int8_convrot.safetensors
+  text_encoder: qwen3vl_32b_minimax_h3-Q4_K_M.gguf
+  text_encoder_loader: CLIPLoaderGGUF
+  video_vae: minimax_h3_video_vae_int8_convrot.safetensors
+  audio_vae: minimax_h3_audio_vae_fp32.safetensors

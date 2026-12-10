@@ -1,1 +1,1 @@
---fast fp16_accumulation
+--cache-lru 64

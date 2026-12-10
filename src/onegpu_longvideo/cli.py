@@ -1,4 +1,4 @@
-"""Command line: olv plan | calibrate | graph | render | upscale | lint | wer | camera | edit | flow-check | profiles
+"""Command line: olv plan | calibrate | graph | render | film | join | upscale | lint | wer | audio-gate | camera | edit | flow-check | profiles
 | short-check | short-render | short-voice | short-join | motion (vertical Shorts, docs/SHORTS.md)."""
 from __future__ import annotations
 
@@ -37,26 +37,137 @@ def cmd_graph(a):
         print(out)
 
 
+def _render_dests(rc: R.Recipe, out_dir: Path) -> tuple[Path, Path | None]:
+    if rc.upscale_in_graph:
+        return out_dir / f"{rc.name}_{int(rc.upscale_to[1])}p.mp4", out_dir / f"{rc.name}_raw.mp4"
+    return out_dir / f"{rc.name}_raw.mp4", None
+
+
+def _render_graph(path: str, override: str | None, force: bool) -> tuple[R.Recipe, dict]:
+    rc = R.load(path)
+    pr = _prompt_for(rc, path, override)
+    problems = P.lint(pr, rc.frames / 24)
+    if problems and not force:
+        sys.exit(f"{path}: prompt lint failed (use --force to render anyway):\n" + "\n".join(problems))
+    return rc, W.build(pr, rc, output_prefix=f"onegpu/{rc.name}")
+
+
 def cmd_render(a):
     from .comfy import ComfyClient
     from .timing import TimingLog
 
-    rc = R.load(a.recipe)
-    pr = _prompt_for(rc, a.recipe, a.prompt)
-    problems = P.lint(pr, rc.frames / 24)
-    if problems and not a.force:
-        sys.exit("prompt lint failed (use --force to render anyway):\n" + "\n".join(problems))
-    g = W.build(pr, rc, output_prefix=f"onegpu/{rc.name}")
+    if len(a.recipe) > 1 or a.pre_encode or a.free_first:
+        return cmd_render_film(a)
+    rc, g = _render_graph(a.recipe[0], a.prompt, a.force)
     out_dir = Path(a.out_dir)
     log = TimingLog(out_dir / "timings.jsonl")
     cli = ComfyClient(a.server)
+    dest, raw_dest = _render_dests(rc, out_dir)
     with log.stage("render", frames=rc.frames, size=[rc.width, rc.height]) as row:
-        res = cli.run(g, out_dir / (f"{rc.name}_{int(rc.upscale_to[1])}p.mp4" if rc.upscale_in_graph else f"{rc.name}_raw.mp4"), timeout_s=a.timeout,
-                      raw_dest=out_dir / f"{rc.name}_raw.mp4" if rc.upscale_in_graph else None)
+        res = cli.run(g, dest, timeout_s=a.timeout, raw_dest=raw_dest)
         res["upscaled_in_graph"] = bool(rc.upscale_in_graph)
         row.update(exec_s=res["exec_s"])
     (out_dir / f"{rc.name}_recipe.json").write_text(json.dumps(rc.to_dict(), indent=1))
     print(json.dumps({**res, "timings": log.rows}))
+
+
+def cmd_render_film(a):
+    from . import film
+    from .comfy import ComfyClient
+    from .timing import TimingLog
+
+    if a.prompt and len(a.recipe) > 1:
+        sys.exit("--prompt works with one recipe only; set prompt_file in each recipe")
+    out_dir = Path(a.out_dir)
+    jobs, recipes = [], []
+    for path in a.recipe:
+        rc, g = _render_graph(path, a.prompt, a.force)
+        if any(rc.name == r.name for r in recipes):
+            sys.exit(f"two recipes share the name {rc.name!r}: their outputs would overwrite each other")
+        dest, raw_dest = _render_dests(rc, out_dir)
+        jobs.append(film.Job(rc.name, g, dest, raw_dest))
+        recipes.append(rc)
+    log = TimingLog(out_dir / "timings.jsonl")
+    with log.stage("render_film", clips=len(jobs), pre_encode=a.pre_encode, free_first=a.free_first) as row:
+        res = film.render_all(ComfyClient(a.server), jobs, encode_first=a.pre_encode, free_first=a.free_first, timeout_s=a.timeout)
+        row.update(wall_per_clip_s=res["wall_per_clip_s"], exec_s=[c.get("exec_s") for c in res["clips"]],
+                   encode_s=[c.get("encode_s") for c in res["clips"]], failed=res["failed"])
+    for rc in recipes:
+        (out_dir / f"{rc.name}_recipe.json").write_text(json.dumps(rc.to_dict(), indent=1))
+    print(json.dumps({**res, "timings": log.rows}))
+    sys.exit(1 if res["failed"] else 0)
+
+
+def _recipe_path(name: str) -> Path:
+    p = Path(name)
+    if p.exists():
+        return p
+    for d in (Path(__file__).resolve().parents[2] / "configs", Path.cwd() / "configs"):
+        if (d / f"{name}.yaml").exists():
+            return d / f"{name}.yaml"
+    sys.exit(f"recipe {name!r} not found (a YAML path or a name in configs/)")
+
+
+def _hook(template: str | None):
+    if not template:
+        return None
+    import shlex
+    import subprocess
+
+    def run(path, caption):
+        args = [a.format(file=str(path), caption=caption) for a in shlex.split(template)]
+        r = subprocess.run(args, capture_output=True, text=True)
+        if r.returncode:
+            print(f"on-clip hook failed ({r.returncode}): {r.stderr[-300:]}", file=sys.stderr)
+    return run
+
+
+def cmd_film(a):
+    import dataclasses
+
+    from . import clipdir, film
+    from .comfy import ComfyClient
+    from .gpulock import GPULock, require_idle_queue
+
+    if a.tag and len(a.film_dir) > 1:
+        sys.exit("--tag works with one film folder only (several films take their folder names)")
+    base = R.load(_recipe_path(a.recipe))
+    if a.width or a.height:
+        base = dataclasses.replace(base, width=a.width or base.width, height=a.height or base.height)
+    on_clip, on_final, failed = _hook(a.on_clip), _hook(a.on_final), []
+    for film_dir in a.film_dir:
+        tag = a.tag or Path(film_dir).resolve().name
+
+        def render_once(film_dir=film_dir, tag=tag):
+            clips = clipdir.select(clipdir.load_film(film_dir), a.clips)
+            cli = ComfyClient(a.server)
+            with GPULock(Path(a.lock).expanduser(), owner=f"olv film {tag}"):
+                require_idle_queue(cli)
+                return film.render_chain(cli, clips, base, tag=tag, d2=not a.no_d2, frames=a.frames, input_subfolder=a.input_subfolder,
+                                         times_csv=Path(a.times) if a.times else None, phase=a.phase, on_clip=on_clip, timeout_s=a.timeout)
+        try:
+            res = film.with_attempts(render_once, a.attempts, a.retry_wait, what=f"film {tag}")
+            if a.join:
+                res["final"] = _join(film_dir, None, tag, on_final)
+        except Exception as e:
+            failed.append(tag)
+            res = {"film": tag, "error": str(e)[:400]}
+        print(json.dumps(res))
+    if failed:
+        sys.exit(f"films not finished: {', '.join(failed)}")
+
+
+def _join(film_dir, out, tag, on_final) -> dict:
+    from . import film
+
+    res = film.join_film(Path(film_dir), Path(out) if out else None, tag=tag)
+    if on_final:
+        on_final(res["file"], res["caption"])
+    return res
+
+
+def cmd_join(a):
+    print(json.dumps(_join(a.film_dir, a.out, a.tag, _hook(a.on_final))))
 
 
 def cmd_upscale(a):
@@ -88,6 +199,22 @@ def cmd_wer(a):
     print(json.dumps({k: v for k, v in res.items() if k not in ("errors", "words")}))
     if a.out:
         Path(a.out).write_text(json.dumps(res, indent=1))
+
+
+def cmd_audio_gate(a):
+    from .qa import audio_gate as AG
+
+    if a.mode == "score":
+        script = Path(a.script).read_text() if Path(a.script).exists() else a.script
+        res = AG.score(script, a.clip, model=a.model)
+        if a.out:
+            AG.write(res, a.out)
+        print(json.dumps({k: v for k, v in res.items() if k != "transcript"}))
+        return
+    res = AG.compare(json.loads(Path(a.reference).read_text()), json.loads(Path(a.candidate).read_text()),
+                     wer_margin=a.wer_margin, lufs_margin=a.lufs_margin, speech_margin_s=a.speech_margin)
+    print(json.dumps(res))
+    sys.exit(0 if res["pass"] else 1)
 
 
 def cmd_plan(a):
@@ -237,9 +364,32 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("graph", help="build the ComfyUI API graph (no GPU)")
     s.add_argument("recipe"); s.add_argument("--prompt"); s.add_argument("--out"); s.set_defaults(fn=cmd_graph)
-    s = sub.add_parser("render", help="render through a running ComfyUI")
-    s.add_argument("recipe"); s.add_argument("--prompt"); s.add_argument("--out-dir", default="out"); s.add_argument("--server")
-    s.add_argument("--timeout", type=float, default=3600); s.add_argument("--force", action="store_true"); s.set_defaults(fn=cmd_render)
+    s = sub.add_parser("render", help="render one or more recipes through a running ComfyUI (several = queued back to back, DiT resident)")
+    s.add_argument("recipe", nargs="+"); s.add_argument("--prompt"); s.add_argument("--out-dir", default="out"); s.add_argument("--server")
+    s.add_argument("--timeout", type=float, default=3600); s.add_argument("--force", action="store_true")
+    s.add_argument("--pre-encode", action="store_true", help="encode every clip's conditioning first (start ComfyUI with --cache-lru; docs/SPEED.md)")
+    s.add_argument("--free-first", action="store_true", help="unload models and free VRAM once before the first clip")
+    s.set_defaults(fn=cmd_render)
+    s = sub.add_parser("film", help="render film folders clip by clip (clipN/prompt.md, assets/), D2 chaining, one GPU job at a time")
+    s.add_argument("film_dir", nargs="+", help="one or more film folders, rendered one after another")
+    s.add_argument("--recipe", default="production-fast", help="YAML path or a name in configs/")
+    s.add_argument("--clips", help="e.g. 1-3,5 (default: all)"); s.add_argument("--server"); s.add_argument("--tag", help="output name prefix")
+    s.add_argument("--no-d2", action="store_true", help="ignore <Video 1> rows (no chaining)")
+    s.add_argument("--frames", type=int, help="fixed frame count for every clip (default: from each clip's seconds)")
+    s.add_argument("--width", type=int); s.add_argument("--height", type=int)
+    s.add_argument("--input-subfolder", default="olv", help="ComfyUI input subfolder for uploaded references")
+    s.add_argument("--times", help="CSV to append one row per clip (asset,job,settings,seconds,phase)")
+    s.add_argument("--phase", default="production", help="phase column of the times CSV (e.g. test for fixtures)")
+    s.add_argument("--on-clip", help="command run after each clip, with {file} and {caption} filled in")
+    s.add_argument("--lock", default="~/.cache/onegpu-longvideo/gpu.lock", help="exclusive lock file for the GPU")
+    s.add_argument("--attempts", type=int, default=1, help="restart a film after an error up to N times; finished clips are skipped")
+    s.add_argument("--retry-wait", type=float, default=20.0, help="seconds between attempts")
+    s.add_argument("--join", action="store_true", help="join each finished film into final/<tag>.mp4 (plain concat, crf 17, aac 160k)")
+    s.add_argument("--on-final", help="command run after each join, with {file} and {caption} filled in")
+    s.add_argument("--timeout", type=float, default=3600); s.set_defaults(fn=cmd_film)
+    s = sub.add_parser("join", help="join a rendered film folder into final/<tag>.mp4 (plain concat, crf 17, aac 160k; CPU, needs ffmpeg)")
+    s.add_argument("film_dir"); s.add_argument("--out", help="output file (default: <film>/final/<tag>.mp4)"); s.add_argument("--tag")
+    s.add_argument("--on-final", help="command run after the join, with {file} and {caption} filled in"); s.set_defaults(fn=cmd_join)
     s = sub.add_parser("upscale", help="streaming x2 upscale (CUDA)")
     s.add_argument("input"); s.add_argument("output"); s.add_argument("model"); s.add_argument("--width", type=int, default=1920)
     s.add_argument("--height", type=int, default=1080); s.add_argument("--batch", type=int, default=8); s.add_argument("--quality", type=int, default=18)
@@ -252,6 +402,14 @@ def main(argv=None):
     s.add_argument("--words", help="JSON word times from another ASR run; skips transcription (audio may be '-')")
     s.add_argument("--alias", action="append", help="'heard form=script form' for a name the ASR cannot spell (logged in the output)")
     s.set_defaults(fn=cmd_wer)
+    s = sub.add_parser("audio-gate", help="speech gate for speed changes: score a clip, or compare a candidate score with a reference (docs/SPEED.md)")
+    gs = s.add_subparsers(dest="mode", required=True)
+    g = gs.add_parser("score", help="clip WER vs the script, loudness, speech seconds (CPU; needs the qa extra and ffmpeg)")
+    g.add_argument("script", help="script text file (or the text itself)"); g.add_argument("clip"); g.add_argument("--out")
+    g.add_argument("--model", default="small"); g.set_defaults(fn=cmd_audio_gate)
+    g = gs.add_parser("compare", help="PASS when WER <= ref + margin, |dLUFS| <= margin and |d speech s| <= margin")
+    g.add_argument("reference"); g.add_argument("candidate"); g.add_argument("--wer-margin", type=float, default=0.05)
+    g.add_argument("--lufs-margin", type=float, default=2.0); g.add_argument("--speech-margin", type=float, default=1.0); g.set_defaults(fn=cmd_audio_gate)
     s = sub.add_parser("camera", help="estimate the camera move and compare with the plan")
     s.add_argument("video"); s.add_argument("--plan", choices=["push", "pull", "arc", "slide", "locked"]); s.set_defaults(fn=cmd_camera)
     s = sub.add_parser("plan", help="whole-film planner (flow steps 1-2): plan.json + one prompt per clip")

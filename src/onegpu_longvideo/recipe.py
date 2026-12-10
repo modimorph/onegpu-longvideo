@@ -6,6 +6,8 @@ from pathlib import Path
 
 from .frames import frames_for_seconds
 
+ASYNC_SAVE_NODES = ("OLVSaveVideoAsync", "SaveVideoAsync")
+
 
 @dataclass
 class Models:
@@ -42,10 +44,13 @@ class Recipe:
     ffn_chunk_tokens: int = 16384  # 0 = off (needs comfyui_nodes/onegpu_nodes.py)
     tiled_decode: bool = True
     voice_ref: str = ""  # file name already uploaded to ComfyUI input/
+    ref_audios: list[str] = field(default_factory=list)
     image_refs: list[str] = field(default_factory=list)
     upscale_to: list[int] = field(default_factory=lambda: [1920, 1080])
     upscale_model: str = "2xNomosUni_span_multijpg.safetensors"
     upscale_in_graph: bool = True  # native-v1: SPAN x2 + encode inside the ComfyUI graph; render writes <name>_1080p.mp4
+    save_async: bool = False
+    save_async_node: str = "OLVSaveVideoAsync"
     prompt_file: str = ""
     models: Models = field(default_factory=Models)
 
@@ -58,6 +63,10 @@ class Recipe:
             raise ValueError(f"size {self.width}x{self.height}: width must be a multiple of 32, height of 16")
         if self.attention not in ("vsa", "dense", "sage"):
             raise ValueError(f"attention must be vsa, dense or sage, not {self.attention!r}")
+        if self.save_async_node not in ASYNC_SAVE_NODES:
+            raise ValueError(f"save_async_node must be one of {ASYNC_SAVE_NODES}, not {self.save_async_node!r}")
+        if self.save_async and self.upscale_in_graph:
+            raise ValueError("save_async needs upscale_in_graph: false (the in-graph upscale node does its own encode)")
 
     def to_dict(self) -> dict:
         return asdict(self)

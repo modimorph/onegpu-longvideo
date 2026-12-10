@@ -60,6 +60,13 @@ MAX_STRETCH = 1.15       # join slows a clip by at most this factor to cover a l
 
 # ---------- spec ----------
 
+
+def file_size_label(path: Path, rc) -> str:
+    from .film import probe_video
+
+    size = probe_video(path)
+    return f"{size['width']}x{size['height']}" if size else f"{rc.width}x{rc.height}"
+
 def split_sentences(text: str) -> list[str]:
     return [s.strip() for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s.strip()]
 
@@ -204,9 +211,10 @@ def render_short(spec: dict, base: Recipe, out_dir: str | Path, client, only: se
                     if d < 0.95 * float(sc["seconds"]):
                         raise RuntimeError(f"downloaded clip is {d:.2f} s, expected {sc['seconds']} s")
                 tmp.rename(dest)
-                times[str(i + 1)] = {"render_s": res.get("exec_s"), "seconds": sc["seconds"], "frames": rc.frames, "size": f"{rc.width}x{rc.height}"}
+                size = file_size_label(dest, rc)
+                times[str(i + 1)] = {"render_s": res.get("exec_s"), "seconds": sc["seconds"], "frames": rc.frames, "size": size}
                 tp.write_text(json.dumps(times, indent=1))
-                log(f"scene {i + 1}: {sc['seconds']} s clip rendered in {res.get('exec_s')} s, {rc.frames} frames, {rc.width}x{rc.height}")
+                log(f"scene {i + 1}: {sc['seconds']} s clip rendered in {res.get('exec_s')} s, {rc.frames} frames, {size}")
                 break
             except Exception as e:  # noqa: BLE001 - generation errors are retried, quality is not
                 log(f"scene {i + 1}: attempt {attempt + 1} failed: {str(e)[:600]}")
