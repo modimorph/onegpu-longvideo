@@ -1,4 +1,4 @@
-"""Command line: olv plan | calibrate | graph | render | film | upscale | lint | wer | audio-gate | camera | edit | flow-check | profiles."""
+"""Command line: olv plan | calibrate | graph | render | film | join | upscale | lint | wer | audio-gate | camera | edit | flow-check | profiles."""
 from __future__ import annotations
 
 import argparse
@@ -128,17 +128,45 @@ def cmd_film(a):
     from .comfy import ComfyClient
     from .gpulock import GPULock, require_idle_queue
 
+    if a.tag and len(a.film_dir) > 1:
+        sys.exit("--tag works with one film folder only (several films take their folder names)")
     base = R.load(_recipe_path(a.recipe))
     if a.width or a.height:
         base = dataclasses.replace(base, width=a.width or base.width, height=a.height or base.height)
-    clips = clipdir.select(clipdir.load_film(a.film_dir), a.clips)
-    tag = a.tag or Path(a.film_dir).resolve().name
-    cli = ComfyClient(a.server)
-    with GPULock(Path(a.lock).expanduser(), owner=f"olv film {tag}"):
-        require_idle_queue(cli)
-        res = film.render_chain(cli, clips, base, tag=tag, d2=not a.no_d2, frames=a.frames, input_subfolder=a.input_subfolder,
-                                times_csv=Path(a.times) if a.times else None, phase=a.phase, on_clip=_hook(a.on_clip), timeout_s=a.timeout)
-    print(json.dumps(res))
+    on_clip, on_final, failed = _hook(a.on_clip), _hook(a.on_final), []
+    for film_dir in a.film_dir:
+        tag = a.tag or Path(film_dir).resolve().name
+
+        def render_once(film_dir=film_dir, tag=tag):
+            clips = clipdir.select(clipdir.load_film(film_dir), a.clips)
+            cli = ComfyClient(a.server)
+            with GPULock(Path(a.lock).expanduser(), owner=f"olv film {tag}"):
+                require_idle_queue(cli)
+                return film.render_chain(cli, clips, base, tag=tag, d2=not a.no_d2, frames=a.frames, input_subfolder=a.input_subfolder,
+                                         times_csv=Path(a.times) if a.times else None, phase=a.phase, on_clip=on_clip, timeout_s=a.timeout)
+        try:
+            res = film.with_attempts(render_once, a.attempts, a.retry_wait, what=f"film {tag}")
+            if a.join:
+                res["final"] = _join(film_dir, None, tag, on_final)
+        except Exception as e:
+            failed.append(tag)
+            res = {"film": tag, "error": str(e)[:400]}
+        print(json.dumps(res))
+    if failed:
+        sys.exit(f"films not finished: {', '.join(failed)}")
+
+
+def _join(film_dir, out, tag, on_final) -> dict:
+    from . import film
+
+    res = film.join_film(Path(film_dir), Path(out) if out else None, tag=tag)
+    if on_final:
+        on_final(res["file"], res["caption"])
+    return res
+
+
+def cmd_join(a):
+    print(json.dumps(_join(a.film_dir, a.out, a.tag, _hook(a.on_final))))
 
 
 def cmd_upscale(a):
@@ -277,8 +305,9 @@ def main(argv=None):
     s.add_argument("--pre-encode", action="store_true", help="encode every clip's conditioning first (start ComfyUI with --cache-lru; docs/SPEED.md)")
     s.add_argument("--free-first", action="store_true", help="unload models and free VRAM once before the first clip")
     s.set_defaults(fn=cmd_render)
-    s = sub.add_parser("film", help="render a film folder clip by clip (clipN/prompt.md, assets/), D2 chaining, one GPU job at a time")
-    s.add_argument("film_dir"); s.add_argument("--recipe", default="production-fast", help="YAML path or a name in configs/")
+    s = sub.add_parser("film", help="render film folders clip by clip (clipN/prompt.md, assets/), D2 chaining, one GPU job at a time")
+    s.add_argument("film_dir", nargs="+", help="one or more film folders, rendered one after another")
+    s.add_argument("--recipe", default="production-fast", help="YAML path or a name in configs/")
     s.add_argument("--clips", help="e.g. 1-3,5 (default: all)"); s.add_argument("--server"); s.add_argument("--tag", help="output name prefix")
     s.add_argument("--no-d2", action="store_true", help="ignore <Video 1> rows (no chaining)")
     s.add_argument("--frames", type=int, help="fixed frame count for every clip (default: from each clip's seconds)")
@@ -288,7 +317,14 @@ def main(argv=None):
     s.add_argument("--phase", default="production", help="phase column of the times CSV (e.g. test for fixtures)")
     s.add_argument("--on-clip", help="command run after each clip, with {file} and {caption} filled in")
     s.add_argument("--lock", default="~/.cache/onegpu-longvideo/gpu.lock", help="exclusive lock file for the GPU")
+    s.add_argument("--attempts", type=int, default=1, help="restart a film after an error up to N times; finished clips are skipped")
+    s.add_argument("--retry-wait", type=float, default=20.0, help="seconds between attempts")
+    s.add_argument("--join", action="store_true", help="join each finished film into final/<tag>.mp4 (plain concat, crf 17, aac 160k)")
+    s.add_argument("--on-final", help="command run after each join, with {file} and {caption} filled in")
     s.add_argument("--timeout", type=float, default=3600); s.set_defaults(fn=cmd_film)
+    s = sub.add_parser("join", help="join a rendered film folder into final/<tag>.mp4 (plain concat, crf 17, aac 160k; CPU, needs ffmpeg)")
+    s.add_argument("film_dir"); s.add_argument("--out", help="output file (default: <film>/final/<tag>.mp4)"); s.add_argument("--tag")
+    s.add_argument("--on-final", help="command run after the join, with {file} and {caption} filled in"); s.set_defaults(fn=cmd_join)
     s = sub.add_parser("upscale", help="streaming x2 upscale (CUDA)")
     s.add_argument("input"); s.add_argument("output"); s.add_argument("model"); s.add_argument("--width", type=int, default=1920)
     s.add_argument("--height", type=int, default=1080); s.add_argument("--batch", type=int, default=8); s.add_argument("--quality", type=int, default=18)

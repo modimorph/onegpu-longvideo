@@ -18,7 +18,7 @@ The table compares four graphs read from the ComfyUI history (`tools/graph_diff.
 | Video VAE | int8 convrot | int8 convrot | fp16 | int8 convrot |
 | Video decode | `VAEDecodeTiled` 512/64, temporal 64/8 | same | `VAEDecode` (untiled) | `VAEDecode` (tile inputs ignored) |
 | Save | `SaveVideoAsync` (encode on a thread) | `SaveVideoAsync` | `SaveVideo` | `SaveVideoAsync` |
-| Shape and references | 576x1024, 379 frames, 2 images | the film's shape: 1024x576, frames from each clip's seconds; images, voices, D2 video | 1024x576, 362 frames, 3 images + voice | same as first try |
+| Shape and references (width x height) | 576x1024 (vertical 9:16), 379 frames, 2 images | the film's shape: 1024x576 (landscape 16:9), frames from each clip's seconds; images, voices, D2 video | 1024x576, 362 frames, 3 images + voice | same as first try |
 
 What made the first film try 9.3x slower than the research arm (821.7 s vs 88.25 s): two forwards per step (CFG 0.9), 8 steps instead of 6, dense attention instead of VSA 10 %, and memory spill into shared system memory beside the other GPU tenants (measured during that render: 22.9 GB dedicated + 20.6 GB shared). The LoRAs and the fp16 VAE also differ from the measured arm.
 
@@ -39,9 +39,20 @@ Reference rows look like `` | `<Picture 1>` = `<Subject 1>` | assets/place.png |
 olv film path/to/film --server http://127.0.0.1:8188 --times TIMES.csv --on-clip "notify {file} {caption}"
 ```
 
-Per clip, in this order: unload models, encode the conditioning (encode-only graph, same node ids), render (the conditioning comes from the `--cache-lru` cache), wait for the async save's `.done` file, download to `clipN/video.mp4`, write `clipN/render.json` (ComfyUI execution time, encode time, save time, the tqdm step rate, the full graph), append one CSV row (`asset,job,settings,seconds,phase`), run the `--on-clip` hook with a caption such as `film clip 2: 15.08 s video, generated in 104.2 s (1024x576, 362 frames, production-fast, D2)`. Finished clips (video + record) are skipped on a rerun. A generation error is retried up to 3 times; nothing is re-rendered for quality.
+Per clip, in this order: unload models, encode the conditioning (encode-only graph, same node ids), render (the conditioning comes from the `--cache-lru` cache), wait for the async save's `.done` file, download to `clipN/video.mp4`, write `clipN/render.json` (ComfyUI execution time, encode time, save time, the tqdm step rate, the full graph), append one CSV row (`asset,job,settings,seconds,phase`), run the `--on-clip` hook with a caption such as `film clip 2: 15.08 s video, generated in 104.2 s (1024x576, 362 frames, production-fast, D2)`. The size in the caption is width x height read from the saved file with `ffprobe` (the recipe's size when `ffprobe` is missing); `render.json` keeps both, and a mismatch is logged. Finished clips (video + record) are skipped on a rerun. A generation error is retried up to 3 times; nothing is re-rendered for quality.
 
 One GPU job at a time: `olv film` holds an exclusive lock file (`--lock`, default `~/.cache/onegpu-longvideo/gpu.lock`) and refuses to start while the ComfyUI queue is not empty.
+
+Several films, restarts and the final file:
+
+```bash
+olv film films/a films/b --server http://127.0.0.1:8188 --attempts 4 --retry-wait 20 --join --on-final "notify {file} {caption}"
+olv join films/a
+```
+
+- Films render one after another, each with its folder name as the tag. `--attempts N` restarts a film after an error (a dropped tunnel, a ComfyUI restart, a busy lock); finished clips are skipped, so a restart resumes at the unfinished clip. A film that still fails after N attempts is reported and the next film starts; the command exits non-zero at the end.
+- `--join` joins each finished film into `<film>/final/<tag>.mp4`: ffmpeg concat in clip order, libx264 crf 17, yuv420p, AAC 160 kb/s, no overlap and no crossfade. `olv join <film>` does the same on its own (CPU only). Both write `<tag>.json` beside the file (clips, length, measured size, summed ComfyUI render time) and run the `--on-final` hook with the caption `<tag>: <seconds> s video from <n> clips, generated in <render seconds> s (<width>x<height>, plain concat, crf 17)`.
+- A process crash ends the loop; rerun the same command, or wrap it in a shell loop, to resume.
 
 **Why D2 films cannot pre-encode every clip first.** The H3 text encoder reads the reference video, so clip N's conditioning needs clip N-1's pixels. Each D2 clip therefore pays an unload, a text-encoder load and encode, and a DiT reload before its render. Section 3 measures what that costs.
 

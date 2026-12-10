@@ -122,7 +122,7 @@ Optional add-on, separate from the pipeline: a motion-aware multi-frame video re
 
 Render speed-ups for multi-clip films (1.56x per steady 15 s clip, with the failed 2x attempts): [docs/SPEED.md](docs/SPEED.md).
 
-Films: `olv film <film folder>` renders `clipN/prompt.md` clip by clip with the `production-fast` recipe (the measured fast stack, node for node), references from `assets/`, D2 chaining, one GPU job at a time and a time row per clip: [docs/PRODUCTION-FAST.md](docs/PRODUCTION-FAST.md).
+Films: `olv film <film folder>` renders `clipN/prompt.md` clip by clip with the `production-fast` recipe (the measured fast stack, node for node), references from `assets/`, D2 chaining, one GPU job at a time and a time row per clip; `--attempts` resumes after errors, `--join` (or `olv join`) writes the final by plain concat: [docs/PRODUCTION-FAST.md](docs/PRODUCTION-FAST.md).
 
 Native-code results (1.17-1.19x, not 2x): [docs/NATIVE.md](docs/NATIVE.md). Short version; the full tables are in [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) and [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 

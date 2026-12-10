@@ -1,7 +1,11 @@
-"""Render several clips back to back on one ComfyUI: free once, pre-encode each clip's conditioning, then queue every render.
-The DiT stays resident between clips (docs/SPEED.md)."""
+"""Render several clips back to back on one ComfyUI (the DiT stays resident, docs/SPEED.md), render film folders with D2 chaining
+and restart-safe attempts, and join a film's clips into one final file (plain concat, no crossfade)."""
 from __future__ import annotations
 
+import json
+import re
+import shutil
+import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -70,7 +74,6 @@ def render_chain(cli, clips, base, *, tag: str, input_subfolder: str = "olv", d2
                  times_csv: Path | None = None, phase: str = "production", on_clip=None, timeout_s: float = 3600, settle_s: float = 2.0, retries: int = 3,
                  log=print) -> dict:
     import dataclasses
-    import json
 
     from .comfy import step_times
     from .frames import frames_for_seconds
@@ -128,14 +131,88 @@ def render_chain(cli, clips, base, *, tag: str, input_subfolder: str = "olv", d2
                "wall_s": res.get("wall_s"), "frames": rc.frames, "video_s": round(rc.frames / 24, 2), "width": rc.width, "height": rc.height,
                "steps": rc.steps, "d2": use_d2, "s_per_it": steps[-1] if steps else None, "prompt_id": res.get("prompt_id"),
                "remote_file": res.get("remote_file"), "settings": settings_label(rc, use_d2), "graph": g}
-        clip.record.write_text(json.dumps(rec, indent=1))
         if times_csv:
             append_times(times_csv, f"{tag}_clip{clip.index}", rec["settings"], rec["exec_s"], phase)
+        size = probe_video(clip.video)
+        width, height = (size["width"], size["height"]) if size else (rc.width, rc.height)
+        if size:
+            rec.update(file_width=width, file_height=height, file_s=size["seconds"])
+            if (width, height) != (rc.width, rc.height):
+                log(f"clip{clip.index}: file is {width}x{height}, recipe asked {rc.width}x{rc.height}")
+        clip.record.write_text(json.dumps(rec, indent=1))
         caption = (f"{tag} clip {clip.index}: {rec['video_s']} s video, generated in {rec['exec_s']} s "
-                   f"({rc.width}x{rc.height}, {rc.frames} frames, {base.name}{', D2' if use_d2 else ''})")
+                   f"({width}x{height}, {rc.frames} frames, {base.name}{', D2' if use_d2 else ''})")
         log(caption + f" | encode {rec['encode_s']} s, wall {rec['wall_s']} s")
         if on_clip:
             on_clip(clip.video, caption)
         done.append({k: v for k, v in rec.items() if k != "graph"})
         prev = clip
     return {"clips": done, "wall_s": round(time.monotonic() - t_film, 2)}
+
+
+def probe_video(path: Path) -> dict | None:
+    if not shutil.which("ffprobe"):
+        return None
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration",
+                        "-of", "json", str(path)], capture_output=True, text=True)
+    if r.returncode:
+        return None
+    d = json.loads(r.stdout or "{}")
+    streams = d.get("streams") or [{}]
+    if "width" not in streams[0]:
+        return None
+    return {"width": int(streams[0]["width"]), "height": int(streams[0]["height"]), "seconds": float(d.get("format", {}).get("duration", 0))}
+
+
+def film_videos(film_dir: Path) -> list[tuple[int, Path]]:
+    film_dir = Path(film_dir)
+    folders = [(int(m.group(1)), p) for p in film_dir.iterdir() if p.is_dir() and (m := re.fullmatch(r"clip(\d+)", p.name))]
+    folders = sorted((n, p) for n, p in folders if (p / "prompt.md").exists() or (p / "video.mp4").exists())
+    if not folders:
+        raise FileNotFoundError(f"{film_dir}: no clipN folders")
+    missing = [p.name for _, p in folders if not (p / "video.mp4").exists()]
+    if missing:
+        raise FileNotFoundError(f"{film_dir}: clips not rendered yet: {', '.join(missing)}")
+    return [(n, p / "video.mp4") for n, p in folders]
+
+
+def _concat_line(path: Path) -> str:
+    return "file '" + str(Path(path).resolve()).replace("'", "'\\''") + "'\n"
+
+
+def join_film(film_dir: Path, out: Path | None = None, *, tag: str | None = None, crf: int = 17, audio_kbps: int = 160, log=print) -> dict:
+    film_dir = Path(film_dir)
+    tag = tag or film_dir.resolve().name
+    videos = film_videos(film_dir)
+    out = Path(out) if out else film_dir / "final" / f"{tag}.mp4"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    listing = out.parent / f"{out.stem}.concat.txt"
+    listing.write_text("".join(_concat_line(v) for _, v in videos))
+    part = out.with_name(f"{out.stem}.part{out.suffix}")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing), "-c:v", "libx264", "-crf", str(crf),
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", f"{audio_kbps}k", str(part)], check=True)
+    part.replace(out)
+    listing.unlink()
+    size = probe_video(out) or {}
+    records = [v.parent / "render.json" for _, v in videos]
+    times = [json.loads(r.read_text()).get("exec_s") if r.exists() else None for r in records]
+    render_s = round(sum(times), 1) if times and all(t is not None for t in times) else None
+    gen = f"generated in {render_s} s" if render_s is not None else "generation time not recorded for every clip"
+    seconds = round(size.get("seconds", 0.0), 2)
+    caption = f"{tag}: {seconds} s video from {len(videos)} clips, {gen} ({size.get('width')}x{size.get('height')}, plain concat, crf {crf})"
+    res = {"file": str(out), "clips": [n for n, _ in videos], "seconds": seconds, "width": size.get("width"), "height": size.get("height"),
+           "render_s": render_s, "caption": caption}
+    (out.parent / f"{out.stem}.json").write_text(json.dumps(res, indent=1))
+    log(caption)
+    return res
+
+
+def with_attempts(fn, attempts: int = 1, wait_s: float = 20.0, *, what: str = "job", log=print, sleep=time.sleep):
+    for attempt in range(1, attempts + 1):
+        try:
+            return fn()
+        except Exception as e:
+            log(f"{what}: failed (attempt {attempt} of {attempts}): {str(e)[:300]}")
+            if attempt == attempts:
+                raise
+            sleep(wait_s)
