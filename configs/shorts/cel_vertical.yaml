@@ -1,0 +1,17 @@
+# Vertical 9:16 Short, one scene clip per render (docs/SHORTS.md). Every scene of a Short uses these settings;
+# name, seconds and image_refs are set per scene by `olv short-render`.
+# Measured on our single 24 GB GPU at 576x1024: 88-148 s per 9-15 s clip (one 273 s outlier), peak 16878-19714 MiB (n = 1 per clip, idle model servers on the same GPU).
+# 704x1280 peaked at 23828 MiB and took 198-666 s per clip in the same conditions (likely spill into shared memory, not proven).
+name: short_scene
+width: 576
+height: 1024
+seed: 7329
+steps: 8
+sampler: euler
+guidance: 1.0            # BasicGuider
+realism: 0.3
+attention: vsa
+vsa_keep_percent: 10
+ffn_chunk_tokens: 0      # the measured runs did not use the chunked-FFN node; 16384 needs comfyui_nodes/onegpu_nodes.py
+upscale_in_graph: false  # the measured runs upscaled after the render: olv upscale <clip> <out> <SPAN weights> --width 1080 --height 1920
+upscale_to: [1080, 1920] # used only with upscale_in_graph: true (untested for vertical clips)

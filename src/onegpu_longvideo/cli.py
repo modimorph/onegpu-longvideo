@@ -1,4 +1,5 @@
-"""Command line: olv plan | calibrate | graph | render | film | join | upscale | lint | wer | audio-gate | camera | edit | flow-check | profiles."""
+"""Command line: olv plan | calibrate | graph | render | film | join | upscale | lint | wer | audio-gate | camera | edit | flow-check | profiles
+| short-check | short-render | short-voice | short-join | motion (vertical Shorts, docs/SHORTS.md)."""
 from __future__ import annotations
 
 import argparse
@@ -294,6 +295,70 @@ def cmd_flow_check(a):
     sys.exit(0 if flow.passed(rows) else 1)
 
 
+SHORT_RECIPE = "configs/shorts/cel_vertical.yaml"
+
+
+def cmd_short_check(a):
+    from . import shorts as SH
+
+    spec, rc = SH.load_spec(a.spec), R.load(a.recipe)
+    problems = SH.check_spec(spec)
+    if a.out:  # write every prompt and graph for inspection; image names are the file names (no upload, no GPU)
+        out = Path(a.out)
+        out.mkdir(parents=True, exist_ok=True)
+        for i in range(len(spec["scenes"])):
+            try:
+                pr = SH.build_prompt(spec, i)
+            except (OSError, KeyError):
+                continue
+            g = W.build(pr, SH.scene_recipe(rc, spec, i, [p.name for p in SH.scene_images(spec, i)]), output_prefix=f"shorts/{spec['slug']}/scene{i + 1:02d}")
+            problems += [f"scene {i + 1}: {e}" for e in W.validate(g)]
+            (out / f"scene{i + 1:02d}.txt").write_text(pr + "\n")
+            (out / f"scene{i + 1:02d}.graph.json").write_text(json.dumps(g, indent=1))
+    secs = [float(s.get("seconds", 0)) for s in spec.get("scenes", [])]
+    print(json.dumps({"slug": spec.get("slug"), "scenes": len(secs), "picture_s": sum(secs), "size": f"{rc.width}x{rc.height}",
+                      "problems": problems}, indent=1))
+    sys.exit(1 if SH.blocking(problems) else 0)
+
+
+def cmd_short_render(a):
+    from . import shorts as SH
+    from .comfy import ComfyClient
+
+    spec = SH.load_spec(a.spec)
+    problems = SH.blocking(SH.check_spec(spec))
+    if problems and not a.force:
+        sys.exit("spec check failed (use --force to render anyway):\n" + "\n".join(problems))
+    only = {int(x) for x in a.only.split(",") if x} if a.only else None
+    times = SH.render_short(spec, R.load(a.recipe), a.out_dir, ComfyClient(a.server), only=only, timeout_s=a.timeout, log=lambda m: print(m, flush=True))
+    missing = [i + 1 for i in range(len(spec["scenes"])) if not (Path(a.out_dir) / f"scene{i + 1:02d}.mp4").exists() and (not only or i + 1 in only)]
+    print(json.dumps({"times": times, "missing": missing}))
+    sys.exit(1 if missing else 0)
+
+
+def cmd_short_voice(a):
+    from . import shorts as SH
+
+    wavs = sorted(Path(a.wav_dir).glob(a.pattern))
+    if not wavs:
+        sys.exit(f"no {a.pattern} files in {a.wav_dir}")
+    print(json.dumps(SH.build_voice(wavs, a.out, gap=a.gap)))
+
+
+def cmd_short_join(a):
+    from . import shorts as SH
+
+    w, h = (int(x) for x in a.size.lower().split("x"))
+    print(json.dumps(SH.join_short(SH.load_spec(a.spec), a.clips, a.voice_dir, a.out, size=(w, h), bed=a.bed, captions=a.captions, piece_s=a.piece)))
+
+
+def cmd_motion(a):
+    from . import shorts as SH
+
+    for v in a.videos:
+        print(json.dumps(SH.motion(v)))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="olv", description="Long one-shot audio-video generation on one GPU")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -373,6 +438,22 @@ def main(argv=None):
     s.set_defaults(fn=cmd_calibrate)
     s = sub.add_parser("flow-check", help="validate a run folder against the required-flow gates (docs/FLOW.md)")
     s.add_argument("run_dir"); s.set_defaults(fn=cmd_flow_check)
+    s = sub.add_parser("short-check", help="vertical Short: check a spec, optionally write every scene prompt and graph (no GPU; docs/SHORTS.md)")
+    s.add_argument("spec"); s.add_argument("--recipe", default=SHORT_RECIPE); s.add_argument("--out"); s.set_defaults(fn=cmd_short_check)
+    s = sub.add_parser("short-render", help="vertical Short: render every missing scene through a running ComfyUI (resume-safe)")
+    s.add_argument("spec"); s.add_argument("--recipe", default=SHORT_RECIPE); s.add_argument("--out-dir", default="out/scenes"); s.add_argument("--server")
+    s.add_argument("--only", help="comma-separated scene numbers"); s.add_argument("--timeout", type=float, default=2400)
+    s.add_argument("--force", action="store_true"); s.set_defaults(fn=cmd_short_render)
+    s = sub.add_parser("short-voice", help="vertical Short: join one wav per sentence into voice.wav + timing.json")
+    s.add_argument("wav_dir"); s.add_argument("--pattern", default="s*.wav"); s.add_argument("--gap", type=float, default=0.12)
+    s.add_argument("--out", default="out/voice"); s.set_defaults(fn=cmd_short_voice)
+    s = sub.add_parser("short-join", help="vertical Short: join scene clips on the narration clock with reframe cuts, mix, loudness")
+    s.add_argument("spec"); s.add_argument("--clips", required=True, help="folder with sceneNN.mp4 (upscaled)"); s.add_argument("--voice-dir", required=True)
+    s.add_argument("--out", required=True); s.add_argument("--size", default="1080x1920"); s.add_argument("--bed")
+    s.add_argument("--captions", help="ASS file")
+    s.add_argument("--piece", type=float, default=3.3, help="seconds between reframe cuts"); s.set_defaults(fn=cmd_short_join)
+    s = sub.add_parser("motion", help="camera-removed motion per video (needs opencv)")
+    s.add_argument("videos", nargs="+"); s.set_defaults(fn=cmd_motion)
     a = ap.parse_args(argv)
     a.fn(a)
 

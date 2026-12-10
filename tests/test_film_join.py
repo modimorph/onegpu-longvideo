@@ -148,3 +148,13 @@ def test_cli_film_reports_unfinished_films(tmp_path, monkeypatch):
         cli.main(["film", str(d), "--retry-wait", "0", "--lock", str(tmp_path / "gpu.lock"), "--server", "http://127.0.0.1:1"])
     with pytest.raises(SystemExit, match="--tag works with one film folder only"):
         cli.main(["film", str(d), str(d), "--tag", "x"])
+
+
+@needs_ffmpeg
+def test_shorts_size_label_reads_the_file(tmp_path):
+    from onegpu_longvideo import shorts
+
+    rc = R.load(PF)
+    assert shorts.file_size_label(tiny_clip(tmp_path / "v.mp4", size="36x64"), rc) == "36x64"
+    (tmp_path / "broken.mp4").write_bytes(b"x")
+    assert shorts.file_size_label(tmp_path / "broken.mp4", rc) == "1024x576"
